@@ -8,5 +8,6 @@ docker-compose.yml
 Dockerfile
 tsconfig.json
 tsconfig.test.json
+start.bat
 *.log
 .env

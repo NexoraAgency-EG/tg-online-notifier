@@ -139,6 +139,15 @@ tg-online-notifier start
 
 *(Once published to npm, users can also run `npx tg-online-notifier init` or `npm install -g tg-online-notifier` directly.)*
 
+### Option C: Windows One-Click Launcher (`start.bat`)
+
+On Windows, simply double-click [`start.bat`](start.bat) (or create a Desktop shortcut to it):
+
+- Automatically installs `node_modules` and builds `dist/` if missing.
+- Launches the interactive setup wizard automatically if `.env` does not exist yet.
+- Starts the monitor right away.
+- **Auto-start with Windows:** Press `Win + R`, run `shell:startup`, and place a shortcut to `start.bat` inside that folder.
+
 ---
 
 ## Getting Your Credentials
