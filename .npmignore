@@ -1,0 +1,12 @@
+src/
+tests/
+dist-tests/
+deploy/
+.github/
+.env.example
+docker-compose.yml
+Dockerfile
+tsconfig.json
+tsconfig.test.json
+*.log
+.env

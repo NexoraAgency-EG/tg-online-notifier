@@ -1,0 +1,17 @@
+[Unit]
+Description=Telegram Online Notifier (GramJS)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=ubuntu
+WorkingDirectory=/opt/tg-online-notifier
+ExecStart=/usr/bin/node /opt/tg-online-notifier/dist/cli.js start
+Restart=always
+RestartSec=10
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

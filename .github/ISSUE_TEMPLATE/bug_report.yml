@@ -1,0 +1,29 @@
+name: Bug Report
+description: Report a bug or unexpected behavior in tg-online-notifier
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for reporting an issue! **Never paste your `TG_SESSION_STRING`, `TG_API_HASH`, or `BOT_TOKEN` here.**
+  - type: textarea
+    id: description
+    attributes:
+      label: Describe the bug
+      description: A clear description of what happened vs what you expected.
+    validations:
+      required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment
+      description: Node.js version, OS, and hosting type (Local, VPS, Docker, Shared Node.js hosting).
+      placeholder: "Node v22.x, Ubuntu 24.04 VPS / Docker"
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Relevant Logs (Secrets Redacted)
+      render: text

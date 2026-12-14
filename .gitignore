@@ -1,0 +1,23 @@
+# Dependencies & Build
+node_modules/
+dist/
+dist-tests/
+*.tsbuildinfo
+
+# Environment & Secrets (NEVER commit!)
+.env
+.env.*
+!.env.example
+
+# Telegram Sessions & Data
+*.session
+*.session-journal
+data/
+sessions/
+
+# Logs & OS
+logs/
+*.log
+npm-debug.log*
+.DS_Store
+Thumbs.db

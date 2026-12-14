@@ -1,0 +1,290 @@
+# tg-online-notifier
+
+[![Node.js](https://img.shields.io/badge/node-%3E%3D20.0.0-339933?logo=node.js&logoColor=white)](https://nodejs.org/)
+[![TypeScript](https://img.shields.io/badge/TypeScript-5.x-3178C6?logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+[![CI](https://github.com/NexoraAgency-EG/tg-online-notifier/actions/workflows/ci.yml/badge.svg)](https://github.com/NexoraAgency-EG/tg-online-notifier/actions/workflows/ci.yml)
+
+An open-source, lightweight, **event-driven** Node.js & TypeScript service that sends you a Telegram notification whenever specific Telegram users come **online** (and optionally when they go **offline**, including session duration).
+
+> [!IMPORTANT]
+> **Please read the [Limitations & Privacy Constraints](#limitations--privacy-constraints) before using this tool.**
+> Standard Telegram bots (`@BotFather`) **cannot** access user online statuses. This project connects a **Telegram Userbot** (a real user account over MTProto via [`teleproto`](https://www.npmjs.com/package/teleproto)) to listen passively for presence events, and optionally delivers alerts through your own Bot API token.
+
+---
+
+## Table of Contents
+
+- [Features](#features)
+- [How It Works](#how-it-works)
+- [Limitations & Privacy Constraints](#limitations--privacy-constraints)
+- [Hosting Compatibility](#hosting-compatibility)
+- [Quick Start (Local Installation)](#quick-start-local-installation)
+- [Getting Your Credentials](#getting-your-credentials)
+- [Deployment Guides](#deployment-guides)
+  - [Option 1: Node.js Shared Hosting (cPanel / DirectAdmin / Passenger)](#option-1-nodejs-shared-hosting-cpanel--directadmin--passenger)
+  - [Option 2: Docker & Docker Compose](#option-2-docker--docker-compose)
+  - [Option 3: Linux VPS with PM2 or systemd](#option-3-linux-vps-with-pm2-or-systemd)
+- [Configuration Reference](#configuration-reference)
+- [Troubleshooting](#troubleshooting)
+- [Development & Testing](#development--testing)
+- [Authors & Contributors](#authors--contributors)
+- [License](#license)
+
+---
+
+## Features
+
+- **Purely Event-Driven (Zero Aggressive Polling):** Listens to Telegram `UpdateUserStatus` events over MTProto—no periodic `getFullUser` scraping loops.
+- **Anti-Spam State Machine:** Tracks `offline -> online` and `online -> offline` transitions with configurable `COOLDOWN_SECONDS`, ignoring Telegram's periodic online-expiry refreshes.
+- **Flexible Alert Delivery:**
+  - Send clean HTML-formatted notifications through your own `@BotFather` bot (`BOT_TOKEN` + `NOTIFY_CHAT_ID`).
+  - Or leave bot credentials empty to receive alerts in your account's **Saved Messages**.
+- **Optional Offline Alerts + Duration:** Enable `NOTIFY_OFFLINE=true` to see when a tracked user goes offline and how long they stayed online.
+- **Multi-Target Tracking:** Monitor one or multiple users via `@username`, phone number, or numeric Telegram ID.
+- **Interactive Setup Wizard (`init`):** One-command local configuration generator that creates `.env` and generates your `TG_SESSION_STRING`.
+- **Shared Hosting & Cloud Ready:** Includes `app.js` startup file and an optional `/health` HTTP endpoint for Phusion Passenger / Node.js hosting panels, plus `Dockerfile`, `docker-compose.yml`, PM2, and `systemd` configs.
+
+---
+
+## How It Works
+
+```mermaid
+flowchart LR
+    TG["Telegram MTProto Servers"] -- "UpdateUserStatus (Event)" --> UB["Userbot Client (Teleproto)"]
+    UB --> ST["StatusTracker (State & Cooldown)"]
+    ST -- "Online / Offline Alert" --> N{"Notifier"}
+    N -- "BOT_TOKEN set" --> BOT["Telegram Bot API -> Your Chat"]
+    N -- "BOT_TOKEN empty" --> ME["Account Saved Messages"]
+    HS["HTTP /health Server (Optional)"] -. "Readiness & Uptime" .-> ST
+```
+
+---
+
+## Limitations & Privacy Constraints
+
+Before deploying, understand Telegram's platform rules and technical boundaries:
+
+1. **Standard Bot API Alone Cannot Track Presence:**
+   Bots created via `@BotFather` do not receive `UpdateUserStatus` or `Last Seen` data from Telegram. A Userbot session (`TG_SESSION_STRING`) on a real Telegram account is required.
+2. **Target Privacy Settings Are Respected:**
+   If the target user sets **Privacy -> Last Seen & Online** to **Nobody** (or **My Contacts** while excluding your monitoring account), Telegram withholds exact online/offline timestamps and only exposes coarse buckets (`UserStatusRecently`, `UserStatusLastWeek`, etc.). This tool **cannot** and **does not** bypass Telegram privacy settings.
+3. **Telegram Reciprocity Rule:**
+   Telegram enforces mutual visibility: if the monitoring account itself hides its **Last Seen & Online** status, Telegram prevents it from seeing anyone else's exact online status. Ensure the monitoring account's Last Seen is visible to the target.
+4. **Entity Resolution:**
+   The monitoring account must be able to resolve each target (via a public `@username`, saved phone contact, or shared group/chat for numeric IDs).
+5. **Account Safety & Terms of Service:**
+   - Automating a regular user account carries inherent risk under Telegram's Terms of Service if abused.
+   - This project intentionally avoids polling loops and only listens to passive server-pushed events to minimize API load.
+   - **Recommendation:** Use a secondary Telegram account rather than your primary personal account.
+6. **Credential Security:**
+   Your `TG_SESSION_STRING` grants full access to that Telegram account. Never commit `.env` to Git, never share session strings, and revoke compromised sessions via **Telegram -> Settings -> Devices**.
+
+---
+
+## Hosting Compatibility
+
+| Hosting Type | Supported? | Notes |
+| --- | --- | --- |
+| **Linux VPS (Hostinger VPS, DigitalOcean, Hetzner, etc.)** | **Yes (Recommended)** | Best choice for guaranteed 24/7 uptime using Docker, PM2, or `systemd`. Uses ~40–60 MB RAM. |
+| **Shared Node.js Hosting (cPanel / DirectAdmin / CloudLinux Passenger)** | **Yes (With Caveats)** | Works using `app.js` + built-in `/health` HTTP server. However, many shared Node.js hosts put idle apps to sleep after 5–15 minutes without HTTP requests—an external uptime monitor pinging `/health` every few minutes may be needed, and aggressive host process killers can still recycle workers. |
+| **Shared PHP Hosting (e.g. Hostinger Shared PHP / hPanel)** | **No** | PHP shared hosting executes short-lived HTTP requests and does not support persistent Node.js/MTProto background connections. |
+| **GitHub Alone (Pages / Actions)** | **No** | GitHub hosts source code only. GitHub Pages is for static sites, and GitHub Actions has hard job timeouts and is not designed for 24/7 daemons. |
+
+---
+
+## Quick Start (Local Installation)
+
+### Prerequisites
+- **Node.js 20.0.0+** (`node -v`)
+- Telegram API credentials (`TG_API_ID` and `TG_API_HASH`)
+
+### Option A: Clone and Run Locally
+
+```bash
+git clone https://github.com/NexoraAgency-EG/tg-online-notifier.git
+cd tg-online-notifier
+npm install
+npm run build
+```
+
+Run the interactive setup wizard to generate `.env` and `TG_SESSION_STRING`:
+
+```bash
+npm run init
+```
+
+Start the monitor:
+
+```bash
+npm start
+```
+
+### Option B: Install as a Global CLI Tool
+
+```bash
+git clone https://github.com/NexoraAgency-EG/tg-online-notifier.git
+cd tg-online-notifier
+npm install
+npm run build
+npm install -g .
+```
+
+Now you can run `tg-online-notifier` from any directory:
+
+```bash
+tg-online-notifier init
+tg-online-notifier start
+```
+
+*(Once published to npm, users can also run `npx tg-online-notifier init` or `npm install -g tg-online-notifier` directly.)*
+
+---
+
+## Getting Your Credentials
+
+1. **Telegram API ID & Hash:**
+   - Visit [my.telegram.org](https://my.telegram.org) and log in with your phone number.
+   - Open **API development tools** and create an application (any app title/short name).
+   - Copy your `api_id` (`TG_API_ID`) and `api_hash` (`TG_API_HASH`).
+2. **Notification Bot *(Optional, Recommended)*:**
+   - Message [@BotFather](https://t.me/BotFather) -> `/newbot` -> copy the token (`BOT_TOKEN`).
+   - **Important:** Open your new bot in Telegram and click **Start** (`/start`), otherwise Telegram will reject messages sent to you by the bot.
+   - Message [@userinfobot](https://t.me/userinfobot) to get your numeric ID (`NOTIFY_CHAT_ID`).
+3. **Session String (`TG_SESSION_STRING`):**
+   - Generate it once on your local machine (never on an untrusted machine):
+     ```bash
+     npm run generate-session
+     ```
+
+---
+
+## Deployment Guides
+
+### Option 1: Node.js Shared Hosting (cPanel / DirectAdmin / Passenger)
+
+Because shared Node.js hosting runs applications through a web application server (like Phusion Passenger) and requires a startup `.js` file plus an open HTTP port, this repository includes **`app.js`** and a built-in **`/health`** server.
+
+1. **Build locally first** (shared hosts often restrict build memory):
+   ```bash
+   npm install
+   npm run build
+   npm run generate-session
+   ```
+2. **Upload files** to your hosting app directory (e.g., via Git or File Manager):
+   - `dist/`
+   - `app.js`
+   - `package.json` and `package-lock.json`
+   - `.env` (with `TG_API_ID`, `TG_API_HASH`, `TG_SESSION_STRING`, `TARGET_USERS`, `ENABLE_HEALTH_SERVER=true`, and your `BOT_TOKEN` / `NOTIFY_CHAT_ID`)
+3. **Configure in your Hosting Panel (Setup Node.js App):**
+   - **Node.js version:** `20.x` or `22.x`
+   - **Application mode:** `Production`
+   - **Application startup file:** `app.js`
+   - Click **Run NPM Install** (or `npm ci --omit=dev` via SSH).
+   - Click **Start App** and test `https://your-domain.com/health`.
+4. **Prevent Sleep *(If your shared host idles apps)*:**
+   - Set up a free uptime monitor (e.g., UptimeRobot) to `GET https://your-domain.com/health` every 5 minutes. Note that if your hosting provider strictly terminates long-lived background sockets, a VPS is required.
+
+---
+
+### Option 2: Docker & Docker Compose
+
+```bash
+git clone https://github.com/NexoraAgency-EG/tg-online-notifier.git
+cd tg-online-notifier
+cp .env.example .env
+# Edit .env with your credentials and TG_SESSION_STRING
+
+docker compose up -d --build
+docker compose logs -f
+```
+
+---
+
+### Option 3: Linux VPS with PM2 or `systemd`
+
+#### With PM2
+```bash
+git clone https://github.com/NexoraAgency-EG/tg-online-notifier.git
+cd tg-online-notifier
+npm ci
+npm run build
+cp .env.example .env
+nano .env
+
+npm install -g pm2
+pm2 start ecosystem.config.cjs
+pm2 save
+pm2 startup
+```
+
+#### With `systemd`
+```bash
+sudo git clone https://github.com/NexoraAgency-EG/tg-online-notifier.git /opt/tg-online-notifier
+cd /opt/tg-online-notifier
+npm ci && npm run build
+cp .env.example .env && nano .env
+
+# Review User= in deploy/tg-online-notifier.service if needed
+sudo cp deploy/tg-online-notifier.service /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now tg-online-notifier
+sudo journalctl -u tg-online-notifier -f
+```
+
+---
+
+## Configuration Reference
+
+| Variable | Required | Default | Description |
+| --- | --- | --- | --- |
+| `TG_API_ID` | Yes | — | Telegram App ID from `my.telegram.org` |
+| `TG_API_HASH` | Yes | — | Telegram App Hash from `my.telegram.org` |
+| `TG_SESSION_STRING` | Yes* | — | StringSession generated via `npm run generate-session` (*not required during `init`/`session`) |
+| `TARGET_USERS` | Yes | — | Comma-separated `@username`, `+phone`, or numeric user IDs |
+| `BOT_TOKEN` | No | Empty | `@BotFather` bot token for alerts (uses Saved Messages if omitted) |
+| `NOTIFY_CHAT_ID` | No | Empty | Target chat ID for Bot API alerts (required if `BOT_TOKEN` is set) |
+| `NOTIFY_OFFLINE` | No | `false` | Send an offline alert with online duration when target goes offline |
+| `NOTIFY_ON_STARTUP` | No | `true` | Send startup summary message when connected |
+| `COOLDOWN_SECONDS` | No | `60` | Minimum seconds between repeated online alerts for the same user |
+| `TIMEZONE` | No | `UTC` | IANA timezone (`Africa/Cairo`) or offset (`UTC+2`) |
+| `LOG_LEVEL` | No | `INFO` | `DEBUG`, `INFO`, `WARN`, `ERROR` |
+| `ENABLE_HEALTH_SERVER` | No | `true` if `PORT` set | Enable HTTP `/health` endpoint |
+| `PORT` | No | `3000` | Port for health HTTP server |
+| `HOST` | No | `0.0.0.0` | Bind address for health HTTP server |
+
+---
+
+## Troubleshooting
+
+- **Warning: `Exact online status for ... is currently hidden (UserStatusRecently)`**
+  - Either the target user's **Last Seen & Online** privacy hides it from your account, **or** the monitoring account itself has **Last Seen** hidden (Telegram reciprocity rule).
+- **`Telegram Bot API HTTP 403: Forbidden: bot can't initiate conversation with a user`**
+  - Open your notification bot in Telegram and press **Start** (`/start`) first.
+- **`Cannot find any entity corresponding to ...`**
+  - The monitoring account hasn't interacted with that numeric ID or phone number yet. Try using their `@username`, adding them to contacts, or sharing a group with them.
+- **Process stops after inactivity on shared Node.js hosting**
+  - Shared hosting workers can be recycled by Passenger/CloudLinux when idle. Pinging `/health` helps on some hosts, while a VPS (PM2 / Docker / `systemd`) guarantees continuous 24/7 execution.
+
+---
+
+## Development & Testing
+
+```bash
+npm run typecheck   # Strict TypeScript check
+npm test            # Builds project and runs Node built-in test suite
+npm run dev         # Watch mode compilation
+```
+
+---
+
+## Authors & Contributors
+
+- **Amr Bedir** — Creator & Maintainer (`amr.bedir.1@gmail.com`)
+- **Rimone Naffi** — Co-Author (`rimone.naffi@gmail.com`)
+
+Maintained under [**NexoraAgency-EG**](https://github.com/NexoraAgency-EG). See [CONTRIBUTING.md](CONTRIBUTING.md) to get involved.
+
+## License
+
+Licensed under the [MIT License](LICENSE).

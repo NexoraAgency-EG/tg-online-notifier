@@ -1,0 +1,63 @@
+{
+  "name": "tg-online-notifier",
+  "version": "1.0.0",
+  "description": "Event-driven Telegram presence monitor that notifies you when specific users come online or go offline via Bot API or Saved Messages.",
+  "main": "dist/cli.js",
+  "types": "dist/cli.d.ts",
+  "bin": {
+    "tg-online-notifier": "dist/cli.js"
+  },
+  "scripts": {
+    "build": "tsc",
+    "dev": "tsc --watch",
+    "start": "node dist/cli.js start",
+    "init": "node dist/cli.js init",
+    "generate-session": "node dist/cli.js session",
+    "typecheck": "tsc -p tsconfig.test.json --noEmit",
+    "test": "tsc -p tsconfig.test.json && node --test dist-tests/tests/*.test.js",
+    "prepublishOnly": "npm run typecheck && npm run build"
+  },
+  "keywords": [
+    "telegram",
+    "userbot",
+    "gramjs",
+    "mtproto",
+    "online-notifier",
+    "presence",
+    "bot",
+    "monitoring",
+    "typescript",
+    "nodejs"
+  ],
+  "author": "Amr Bedir <amr.bedir.1@gmail.com>",
+  "contributors": [
+    {
+      "name": "Amr Bedir",
+      "email": "amr.bedir.1@gmail.com"
+    },
+    {
+      "name": "Rimone Naffi",
+      "email": "rimone.naffi@gmail.com"
+    }
+  ],
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/NexoraAgency-EG/tg-online-notifier.git"
+  },
+  "bugs": {
+    "url": "https://github.com/NexoraAgency-EG/tg-online-notifier/issues"
+  },
+  "homepage": "https://github.com/NexoraAgency-EG/tg-online-notifier#readme",
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "dependencies": {
+    "dotenv": "^16.4.7",
+    "teleproto": "^1.237.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "typescript": "^5.7.2"
+  }
+}

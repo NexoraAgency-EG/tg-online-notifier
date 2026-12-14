@@ -1,0 +1,110 @@
+#!/usr/bin/env node
+
+import fs from "node:fs";
+import path from "node:path";
+import dotenv from "dotenv";
+import { loadConfig } from "./config";
+import { runMonitor } from "./monitor";
+import { generateSessionInteractive, runInitWizard } from "./setup";
+
+function getPackageVersion(): string {
+  try {
+    const pkgPath = path.resolve(__dirname, "..", "package.json");
+    const pkg = JSON.parse(fs.readFileSync(pkgPath, "utf8")) as { version?: string };
+    return pkg.version ?? "1.0.0";
+  } catch {
+    return "1.0.0";
+  }
+}
+
+function printHelp(): void {
+  console.log(`
+tg-online-notifier v${getPackageVersion()}
+Event-driven Telegram online presence notifier powered by Teleproto (MTProto).
+
+Usage:
+  tg-online-notifier [command] [options]
+
+Commands:
+  start                 Start monitoring target users (default)
+  init                  Interactive setup wizard (creates .env + session string)
+  session               Sign in and print a TG_SESSION_STRING
+
+Options:
+  --env <path>          Path to a custom .env file (default: ./.env)
+  -h, --help            Show this help message
+  -v, --version         Show version number
+
+Examples:
+  npx tg-online-notifier init
+  npx tg-online-notifier start --env /path/to/.env
+  npx tg-online-notifier session
+`);
+}
+
+async function main(): Promise<void> {
+  const args = process.argv.slice(2);
+
+  if (args.includes("-h") || args.includes("--help")) {
+    printHelp();
+    return;
+  }
+
+  if (args.includes("-v") || args.includes("--version")) {
+    console.log(getPackageVersion());
+    return;
+  }
+
+  let envPath: string | undefined;
+  const envIndex = args.indexOf("--env");
+  if (envIndex !== -1) {
+    envPath = args[envIndex + 1];
+    if (!envPath) {
+      throw new Error("--env requires a file path");
+    }
+  }
+
+  const positional = args.filter((arg, idx) => {
+    if (arg === "--env") return false;
+    if (envIndex !== -1 && idx === envIndex + 1) return false;
+    return !arg.startsWith("-");
+  });
+
+  const command = positional[0] ?? "start";
+
+  if (command === "init") {
+    await runInitWizard(envPath ?? ".env");
+    return;
+  }
+
+  if (command === "session") {
+    if (envPath) {
+      dotenv.config({ path: path.resolve(envPath) });
+    } else if (fs.existsSync(path.resolve(process.cwd(), ".env"))) {
+      dotenv.config({ path: path.resolve(process.cwd(), ".env") });
+    }
+    const rawId = Number((process.env.TG_API_ID ?? "").trim());
+    const apiId = Number.isInteger(rawId) && rawId > 0 ? rawId : undefined;
+    const apiHash = (process.env.TG_API_HASH ?? "").trim() || undefined;
+
+    const session = await generateSessionInteractive(apiId, apiHash);
+    console.log("\n=== Copy this into your .env as TG_SESSION_STRING ===");
+    console.log(session);
+    console.log("=== Keep this secret! Anyone with it can access your Telegram account. ===\n");
+    return;
+  }
+
+  if (command === "start") {
+    const config = loadConfig({ envPath });
+    await runMonitor(config);
+    return;
+  }
+
+  throw new Error(`Unknown command: ${command}. Run with --help for usage.`);
+}
+
+main().catch((err) => {
+  const msg = err instanceof Error ? err.message : String(err);
+  console.error(`Error: ${msg}`);
+  process.exit(1);
+});
