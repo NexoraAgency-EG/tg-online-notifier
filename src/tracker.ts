@@ -25,6 +25,7 @@ export interface TrackedUser {
   userId: string;
   displayName: string;
   username?: string;
+  sourceIdentifier?: string;
 }
 
 export function formatUserLabelHtml(user: TrackedUser): string {
@@ -46,6 +47,15 @@ export interface StatusTrackerOptions {
   cooldownSeconds?: number;
   notifyOffline?: boolean;
   timezone?: string;
+}
+
+export interface StatusTransition {
+  user: TrackedUser;
+  isOnline: boolean;
+  message: string;
+  shouldNotify: boolean;
+  durationSeconds?: number;
+  timestamp: Date;
 }
 
 export class StatusTracker {
@@ -74,12 +84,40 @@ export class StatusTracker {
     });
   }
 
+  unregisterUser(identifier: string): TrackedUser | null {
+    const normalized = identifier.trim().replace(/^@/, "").toLowerCase();
+    for (const [id, user] of this.users.entries()) {
+      const uname = (user.username ?? "").replace(/^@/, "").toLowerCase();
+      const source = (user.sourceIdentifier ?? "").replace(/^@/, "").toLowerCase();
+      if (id === identifier.trim() || (uname && uname === normalized) || (source && source === normalized)) {
+        this.users.delete(id);
+        this.states.delete(id);
+        return user;
+      }
+    }
+    return null;
+  }
+
   hasUser(userId: string): boolean {
     return this.users.has(userId);
   }
 
   getUser(userId: string): TrackedUser | undefined {
     return this.users.get(userId);
+  }
+
+  listUsers(): Array<{ user: TrackedUser; isOnline: boolean | null }> {
+    const result: Array<{ user: TrackedUser; isOnline: boolean | null }> = [];
+    for (const [id, user] of this.users.entries()) {
+      result.push({ user, isOnline: this.states.get(id)?.isOnline ?? null });
+    }
+    return result;
+  }
+
+  getSourceIdentifiers(): string[] {
+    return Array.from(this.users.values()).map(
+      (u) => u.sourceIdentifier ?? (u.username ? `@${u.username}` : u.userId)
+    );
   }
 
   get trackedCount(): number {
@@ -94,11 +132,14 @@ export class StatusTracker {
     return count;
   }
 
-  handleStatusChange(
+  /**
+   * Processes a presence update and returns transition details (or null if unchanged).
+   */
+  handleStatusEvent(
     userId: string,
     isOnline: boolean | null,
     now: Date = new Date()
-  ): string | null {
+  ): StatusTransition | null {
     const user = this.users.get(userId);
     const state = this.states.get(userId);
     if (!user || !state || isOnline === null) {
@@ -107,26 +148,36 @@ export class StatusTracker {
 
     if (isOnline) {
       if (state.isOnline === true) {
-        // Ignore repeated UserStatusOnline refreshes while already online.
         return null;
       }
 
       state.isOnline = true;
       state.onlineSince = now;
 
+      let withinCooldown = false;
       if (state.lastOnlineNotifiedAt !== null) {
         const elapsedSeconds = (now.getTime() - state.lastOnlineNotifiedAt.getTime()) / 1000;
         if (elapsedSeconds < this.cooldownSeconds) {
-          return null;
+          withinCooldown = true;
         }
       }
 
-      state.lastOnlineNotifiedAt = now;
+      if (!withinCooldown) {
+        state.lastOnlineNotifiedAt = now;
+      }
+
       const formattedTime = formatTimestampInTimezone(now, this.timezone);
-      return (
+      const message =
         `🟢 ${formatUserLabelHtml(user)} is now <b>online</b>\n` +
-        `🕒 ${escapeHtml(formattedTime)}`
-      );
+        `🕒 ${escapeHtml(formattedTime)}`;
+
+      return {
+        user,
+        isOnline: true,
+        message,
+        shouldNotify: !withinCooldown,
+        timestamp: now,
+      };
     }
 
     const wasOnline = state.isOnline === true;
@@ -134,22 +185,42 @@ export class StatusTracker {
     state.isOnline = false;
     state.onlineSince = null;
 
-    if (!wasOnline || !this.notifyOffline) {
+    if (!wasOnline) {
       return null;
     }
 
+    const durationSeconds =
+      onlineSince !== null ? Math.max(0, Math.round((now.getTime() - onlineSince.getTime()) / 1000)) : undefined;
     const formattedTime = formatTimestampInTimezone(now, this.timezone);
     const durationLine =
-      onlineSince !== null
-        ? `\n⏱ Online for: <code>${escapeHtml(
-            formatDuration((now.getTime() - onlineSince.getTime()) / 1000)
-          )}</code>`
+      durationSeconds !== undefined
+        ? `\n⏱ Online for: <code>${escapeHtml(formatDuration(durationSeconds))}</code>`
         : "";
 
-    return (
+    const message =
       `⚪ ${formatUserLabelHtml(user)} went <b>offline</b>\n` +
       `🕒 ${escapeHtml(formattedTime)}` +
-      durationLine
-    );
+      durationLine;
+
+    return {
+      user,
+      isOnline: false,
+      message,
+      shouldNotify: this.notifyOffline,
+      durationSeconds,
+      timestamp: now,
+    };
+  }
+
+  handleStatusChange(
+    userId: string,
+    isOnline: boolean | null,
+    now: Date = new Date()
+  ): string | null {
+    const transition = this.handleStatusEvent(userId, isOnline, now);
+    if (!transition || !transition.shouldNotify) {
+      return null;
+    }
+    return transition.message;
   }
 }

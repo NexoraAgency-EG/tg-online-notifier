@@ -2,6 +2,13 @@ import fs from "node:fs";
 import path from "node:path";
 import dotenv from "dotenv";
 import { LogLevel, normalizeLogLevel } from "./logger";
+import {
+  parseDailyTime,
+  parseQuietHours,
+  parseQuietHoursMode,
+  QuietHoursMode,
+  QuietHoursWindow,
+} from "./quietHours";
 
 export interface AppConfig {
   apiId: number;
@@ -10,14 +17,22 @@ export interface AppConfig {
   targetUsers: string[];
   botToken?: string;
   notifyChatId?: string;
+  webhookUrl?: string;
   notifyOffline: boolean;
   notifyOnStartup: boolean;
   cooldownSeconds: number;
   timezone: string;
+  quietHours: QuietHoursWindow | null;
+  quietHoursMode: QuietHoursMode;
+  enableDailySummary: boolean;
+  dailySummaryMinutes: number;
+  historyFile: string;
+  enableBotCommands: boolean;
   logLevel: LogLevel;
   enableHealthServer: boolean;
   port: number;
   host: string;
+  envFilePath?: string;
 }
 
 export function parseBool(raw: string | undefined, defaultValue: boolean): boolean {
@@ -121,12 +136,15 @@ export interface LoadConfigOptions {
 export function loadConfig(options: LoadConfigOptions = {}): AppConfig {
   const { envPath, requireTargets = true, requireSession = true } = options;
 
+  let resolvedEnvFile: string | undefined;
   if (envPath) {
-    dotenv.config({ path: path.resolve(envPath) });
+    resolvedEnvFile = path.resolve(envPath);
+    dotenv.config({ path: resolvedEnvFile, quiet: true });
   } else {
     const defaultEnv = path.resolve(process.cwd(), ".env");
     if (fs.existsSync(defaultEnv)) {
-      dotenv.config({ path: defaultEnv });
+      resolvedEnvFile = defaultEnv;
+      dotenv.config({ path: defaultEnv, quiet: true });
     }
   }
 
@@ -161,6 +179,19 @@ export function loadConfig(options: LoadConfigOptions = {}): AppConfig {
     );
   }
 
+  const webhookUrl = (process.env.WEBHOOK_URL ?? "").trim() || undefined;
+  if (webhookUrl) {
+    let parsedUrl: URL;
+    try {
+      parsedUrl = new URL(webhookUrl);
+    } catch {
+      throw new Error(`Invalid WEBHOOK_URL: ${JSON.stringify(webhookUrl)}`);
+    }
+    if (parsedUrl.protocol !== "http:" && parsedUrl.protocol !== "https:") {
+      throw new Error("WEBHOOK_URL must use http:// or https://");
+    }
+  }
+
   const notifyOffline = parseBool(process.env.NOTIFY_OFFLINE, false);
   const notifyOnStartup = parseBool(process.env.NOTIFY_ON_STARTUP, true);
 
@@ -171,6 +202,12 @@ export function loadConfig(options: LoadConfigOptions = {}): AppConfig {
   }
 
   const timezone = validateTimezone(process.env.TIMEZONE);
+  const quietHours = parseQuietHours(process.env.QUIET_HOURS);
+  const quietHoursMode = parseQuietHoursMode(process.env.QUIET_HOURS_MODE);
+  const enableDailySummary = parseBool(process.env.ENABLE_DAILY_SUMMARY, false);
+  const dailySummaryMinutes = parseDailyTime(process.env.DAILY_SUMMARY_TIME, "23:55");
+  const historyFile = (process.env.HISTORY_FILE ?? "data/history.json").trim() || "data/history.json";
+  const enableBotCommands = parseBool(process.env.ENABLE_BOT_COMMANDS, true);
   const logLevel = normalizeLogLevel(process.env.LOG_LEVEL);
 
   const port = Number((process.env.PORT ?? "3000").trim());
@@ -189,13 +226,46 @@ export function loadConfig(options: LoadConfigOptions = {}): AppConfig {
     targetUsers,
     botToken,
     notifyChatId,
+    webhookUrl,
     notifyOffline,
     notifyOnStartup,
     cooldownSeconds,
     timezone,
+    quietHours,
+    quietHoursMode,
+    enableDailySummary,
+    dailySummaryMinutes,
+    historyFile,
+    enableBotCommands,
     logLevel,
     enableHealthServer,
     port,
     host,
+    envFilePath: resolvedEnvFile,
   };
+}
+
+/**
+ * Updates TARGET_USERS inside an existing .env file when modified dynamically via bot commands.
+ */
+export function updateEnvTargetUsers(envFilePath: string | undefined, targets: string[]): boolean {
+  if (!envFilePath || !fs.existsSync(envFilePath)) {
+    return false;
+  }
+  const content = fs.readFileSync(envFilePath, "utf8");
+  const nextLine = `TARGET_USERS=${targets.join(",")}`;
+  const lines = content.split(/\r?\n/);
+  let replaced = false;
+  const updated = lines.map((line) => {
+    if (/^\s*TARGET_USERS\s*=/.test(line)) {
+      replaced = true;
+      return nextLine;
+    }
+    return line;
+  });
+  if (!replaced) {
+    updated.push(nextLine);
+  }
+  fs.writeFileSync(envFilePath, updated.join("\n"), "utf8");
+  return true;
 }

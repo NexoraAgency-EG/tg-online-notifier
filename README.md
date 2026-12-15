@@ -40,9 +40,12 @@ An open-source, lightweight, **event-driven** Node.js & TypeScript service that 
 - **Flexible Alert Delivery:**
   - Send clean HTML-formatted notifications through your own `@BotFather` bot (`BOT_TOKEN` + `NOTIFY_CHAT_ID`).
   - Or leave bot credentials empty to receive alerts in your account's **Saved Messages**.
+  - Optional secondary **Webhook** delivery (`WEBHOOK_URL`) with auto-formatting for Discord, Slack, and generic JSON (n8n / Zapier).
+- **Interactive Bot Commands:** Manage targets dynamically right from Telegram (`/list`, `/add`, `/remove`, `/pause`, `/resume`, `/summary`) when `BOT_TOKEN` is configured.
+- **Quiet Hours & Daily Summary:** Silence or mute alerts overnight (`QUIET_HOURS`) and receive an automated end-of-day presence summary (`ENABLE_DAILY_SUMMARY`).
 - **Optional Offline Alerts + Duration:** Enable `NOTIFY_OFFLINE=true` to see when a tracked user goes offline and how long they stayed online.
 - **Multi-Target Tracking:** Monitor one or multiple users via `@username`, phone number, or numeric Telegram ID.
-- **Interactive Setup Wizard (`init`):** One-command local configuration generator that creates `.env` and generates your `TG_SESSION_STRING`.
+- **Interactive Setup & Diagnostics:** `init` wizard to generate `.env` + `TG_SESSION_STRING`, and `doctor` to verify connectivity and target visibility before running.
 - **Shared Hosting & Cloud Ready:** Includes `app.js` startup file and an optional `/health` HTTP endpoint for Phusion Passenger / Node.js hosting panels, plus `Dockerfile`, `docker-compose.yml`, PM2, and `systemd` configs.
 
 ---
@@ -260,14 +263,34 @@ sudo journalctl -u tg-online-notifier -f
 | `TARGET_USERS` | Yes | — | Comma-separated `@username`, `+phone`, or numeric user IDs |
 | `BOT_TOKEN` | No | Empty | `@BotFather` bot token for alerts (uses Saved Messages if omitted) |
 | `NOTIFY_CHAT_ID` | No | Empty | Target chat ID for Bot API alerts (required if `BOT_TOKEN` is set) |
+| `ENABLE_BOT_COMMANDS` | No | `true` | Enable interactive bot commands (`/list`, `/add`, `/remove`, `/pause`, `/summary`) |
+| `WEBHOOK_URL` | No | Empty | Secondary webhook URL (Discord, Slack, n8n, or generic JSON POST) |
 | `NOTIFY_OFFLINE` | No | `false` | Send an offline alert with online duration when target goes offline |
 | `NOTIFY_ON_STARTUP` | No | `true` | Send startup summary message when connected |
 | `COOLDOWN_SECONDS` | No | `60` | Minimum seconds between repeated online alerts for the same user |
 | `TIMEZONE` | No | `UTC` | IANA timezone (`Africa/Cairo`) or offset (`UTC+2`) |
+| `QUIET_HOURS` | No | Empty | Quiet hours window in `HH:MM-HH:MM` (e.g. `01:00-08:00`) |
+| `QUIET_HOURS_MODE` | No | `silent` | `silent` (no notification sound) or `mute` (suppress alerts) |
+| `ENABLE_DAILY_SUMMARY` | No | `false` | Send a daily summary of sessions and total online duration |
+| `DAILY_SUMMARY_TIME` | No | `23:55` | Local time (`HH:MM`) to send the daily summary |
+| `HISTORY_FILE` | No | `data/history.json` | Path for local daily presence history JSON |
 | `LOG_LEVEL` | No | `INFO` | `DEBUG`, `INFO`, `WARN`, `ERROR` |
 | `ENABLE_HEALTH_SERVER` | No | `true` if `PORT` set | Enable HTTP `/health` endpoint |
 | `PORT` | No | `3000` | Port for health HTTP server |
 | `HOST` | No | `0.0.0.0` | Bind address for health HTTP server |
+
+### Interactive Bot Commands (When `BOT_TOKEN` is Set)
+
+Only messages coming from `NOTIFY_CHAT_ID` are accepted:
+
+| Command | Action |
+| --- | --- |
+| `/help` | List all available commands |
+| `/list` or `/status` | Show tracked targets and their current status |
+| `/add <target>` | Add a new `@username`, `+phone`, or numeric ID and save to `.env` |
+| `/remove <target>` | Remove a tracked user and update `.env` |
+| `/pause` / `/resume` | Temporarily pause or resume presence notifications |
+| `/summary` | Send today's presence summary immediately |
 
 ---
 
@@ -298,14 +321,17 @@ npm run dev         # Watch mode compilation
 
 ```text
 ├── src/
+│   ├── botCommands.ts      # Interactive Bot API command handler
 │   ├── cli.ts              # CLI commands: start, init, doctor, session
 │   ├── config.ts           # .env loading & validation
 │   ├── doctor.ts           # Pre-flight connection & privacy diagnostics
 │   ├── healthServer.ts     # Lightweight HTTP /health endpoint
+│   ├── history.ts          # Local JSON presence history & daily summary
 │   ├── index.ts            # Public library exports
 │   ├── logger.ts           # Structured console logger
 │   ├── monitor.ts          # Teleproto event-driven presence listener
-│   ├── notifier.ts         # Bot API & Saved Messages alert senders
+│   ├── notifier.ts         # Bot API, Saved Messages & Webhook senders
+│   ├── quietHours.ts       # Quiet hours window & local time helpers
 │   ├── setup.ts            # Interactive setup & session wizard
 │   ├── telegramHelpers.ts  # Shared entity/status formatting helpers
 │   └── tracker.ts          # Presence state machine & cooldown logic
@@ -314,6 +340,15 @@ npm run dev         # Watch mode compilation
 ├── app.js                  # Shared Node.js hosting startup file
 ├── start.bat / setup.bat   # Windows one-click launchers
 └── start.sh                # Linux/macOS one-click launcher
+```
+
+### Publishing Releases (Maintainers)
+
+Tagging a release (e.g. `git tag v1.1.0 && git push origin v1.1.0`) triggers [`.github/workflows/release.yml`](.github/workflows/release.yml) to build, test, and create a GitHub Release automatically—and publish to npm if `NPM_TOKEN` is configured in the repository's GitHub Secrets. Manually:
+
+```bash
+npm login
+npm publish --access public
 ```
 
 ---

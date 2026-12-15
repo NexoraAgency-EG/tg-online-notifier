@@ -3,10 +3,19 @@ import { Api, TelegramClient } from "teleproto";
 import { UserUpdate, UserUpdateEvent } from "teleproto/events/UserUpdate";
 import { LogLevel as TeleprotoLogLevel } from "teleproto/extensions/Logger";
 import { StringSession } from "teleproto/sessions";
-import { AppConfig } from "./config";
+import { BotCommandLoopHandle, startBotCommandLoop } from "./botCommands";
+import { AppConfig, updateEnvTargetUsers } from "./config";
 import { startHealthServer } from "./healthServer";
+import { PresenceHistoryStore } from "./history";
 import { Logger } from "./logger";
-import { BotApiNotifier, Notifier, SavedMessagesNotifier } from "./notifier";
+import {
+  BotApiNotifier,
+  CompositeNotifier,
+  Notifier,
+  SavedMessagesNotifier,
+  WebhookNotifier,
+} from "./notifier";
+import { getLocalTimeParts, isWithinQuietHours } from "./quietHours";
 import { buildUserDisplayName, extractUserStatus, resolveEntityIdentifier } from "./telegramHelpers";
 import { escapeHtml, StatusTracker, TrackedUser } from "./tracker";
 
@@ -17,6 +26,10 @@ function mapTeleprotoLogLevel(level: AppConfig["logLevel"]): TeleprotoLogLevel {
   return TeleprotoLogLevel.INFO;
 }
 
+/**
+ * Starts the event-driven Teleproto client, health endpoint, bot command listener,
+ * and optional daily summary scheduler.
+ */
 export async function runMonitor(config: AppConfig): Promise<void> {
   const logger = new Logger(config.logLevel, "monitor");
 
@@ -33,13 +46,21 @@ export async function runMonitor(config: AppConfig): Promise<void> {
   client.setLogLevel(mapTeleprotoLogLevel(config.logLevel));
 
   let isConnected = false;
+  let isPaused = false;
   let healthServer: http.Server | undefined;
+  let botCommandLoop: BotCommandLoopHandle | undefined;
+  let summaryTimer: NodeJS.Timeout | undefined;
 
   const tracker = new StatusTracker({
     cooldownSeconds: config.cooldownSeconds,
     notifyOffline: config.notifyOffline,
     timezone: config.timezone,
   });
+
+  const history = new PresenceHistoryStore(
+    config.enableDailySummary || config.enableBotCommands ? config.historyFile : null,
+    config.timezone
+  );
 
   if (config.enableHealthServer) {
     healthServer = startHealthServer(
@@ -57,6 +78,10 @@ export async function runMonitor(config: AppConfig): Promise<void> {
   const shutdown = async (signal: string) => {
     logger.info(`Received ${signal}, shutting down gracefully...`);
     isConnected = false;
+    botCommandLoop?.stop();
+    if (summaryTimer) {
+      clearInterval(summaryTimer);
+    }
     try {
       await client.disconnect();
     } catch {
@@ -82,7 +107,7 @@ export async function runMonitor(config: AppConfig): Promise<void> {
   const me = await client.getMe();
   logger.info(`Connected as ${buildUserDisplayName(me)} (id=${me.id.toString()})`);
 
-  const notifier: Notifier =
+  const primaryNotifier: Notifier =
     config.botToken && config.notifyChatId
       ? (() => {
           logger.info(`Using Telegram Bot API notifier (chat_id=${config.notifyChatId})`);
@@ -93,24 +118,38 @@ export async function runMonitor(config: AppConfig): Promise<void> {
           return new SavedMessagesNotifier(client);
         })();
 
+  const webhookNotifier = config.webhookUrl
+    ? (() => {
+        logger.info("Secondary Webhook notifier enabled");
+        return new WebhookNotifier(config.webhookUrl);
+      })()
+    : undefined;
+
+  const notifier = new CompositeNotifier(primaryNotifier, webhookNotifier, logger);
+
+  const resolveAndRegister = async (
+    rawTarget: string
+  ): Promise<{ tracked: TrackedUser; statusLabel: string; initialOnline: boolean | null }> => {
+    const entity = await client.getEntity(resolveEntityIdentifier(rawTarget));
+    if (!(entity instanceof Api.User)) {
+      throw new Error(`Resolved entity is not a User (${entity.className})`);
+    }
+    const tracked: TrackedUser = {
+      userId: entity.id.toString(),
+      displayName: buildUserDisplayName(entity),
+      username: entity.username,
+      sourceIdentifier: rawTarget,
+    };
+    const { initialOnline, statusLabel } = extractUserStatus(entity);
+    tracker.registerUser(tracked, initialOnline);
+    return { tracked, statusLabel, initialOnline };
+  };
+
   const startupLines: string[] = [];
 
   for (const rawTarget of config.targetUsers) {
     try {
-      const entity = await client.getEntity(resolveEntityIdentifier(rawTarget));
-      if (!(entity instanceof Api.User)) {
-        logger.warn(`Skipping ${rawTarget}: resolved entity is not a User (${entity.className})`);
-        continue;
-      }
-
-      const tracked: TrackedUser = {
-        userId: entity.id.toString(),
-        displayName: buildUserDisplayName(entity),
-        username: entity.username,
-      };
-      const { initialOnline, statusLabel } = extractUserStatus(entity);
-      tracker.registerUser(tracked, initialOnline);
-
+      const { tracked, statusLabel, initialOnline } = await resolveAndRegister(rawTarget);
       logger.info(
         `Tracking ${tracked.displayName} (id=${tracked.userId}) | initial status: ${statusLabel}`
       );
@@ -152,28 +191,113 @@ export async function runMonitor(config: AppConfig): Promise<void> {
       return;
     }
 
-    const message = tracker.handleStatusChange(userId, isOnline);
-    if (!message) {
+    const transition = tracker.handleStatusEvent(userId, isOnline);
+    if (!transition) {
       return;
     }
 
-    const user = tracker.getUser(userId);
+    if (transition.isOnline) {
+      history.recordOnline(transition.user, transition.timestamp);
+    } else {
+      history.recordOffline(transition.user, transition.timestamp);
+    }
+
+    if (!transition.shouldNotify || isPaused) {
+      return;
+    }
+
+    const inQuietHours = isWithinQuietHours(transition.timestamp, config.quietHours, config.timezone);
+    if (inQuietHours && config.quietHoursMode === "mute") {
+      logger.debug(`Muted alert for ${transition.user.displayName} (quiet hours)`);
+      return;
+    }
+
     logger.info(
-      `Presence transition for ${user?.displayName ?? userId} (id=${userId}): online=${isOnline}`
+      `Presence transition for ${transition.user.displayName} (id=${userId}): online=${isOnline}`
     );
 
     try {
-      await notifier.send(message);
+      await notifier.send(transition.message, {
+        silent: inQuietHours && config.quietHoursMode === "silent",
+        eventType: transition.isOnline ? "online" : "offline",
+        user: transition.user,
+        durationSeconds: transition.durationSeconds,
+        timestamp: transition.timestamp.toISOString(),
+      });
     } catch (err) {
       const errMsg = err instanceof Error ? err.message : String(err);
       logger.error(`Failed to send notification: ${errMsg}`);
     }
   }, new UserUpdate({}));
 
+  if (config.enableBotCommands && config.botToken && config.notifyChatId) {
+    const botReplyNotifier = new BotApiNotifier(config.botToken, config.notifyChatId);
+    botCommandLoop = startBotCommandLoop(
+      config.botToken,
+      config.notifyChatId,
+      {
+        listTargets: () => tracker.listUsers(),
+        addTarget: async (rawTarget: string) => {
+          try {
+            const { tracked, statusLabel } = await resolveAndRegister(rawTarget);
+            updateEnvTargetUsers(config.envFilePath, tracker.getSourceIdentifiers());
+            logger.info(`Added target via bot command: ${tracked.displayName} (${tracked.userId})`);
+            return `✅ Now tracking <b>${escapeHtml(tracked.displayName)}</b> — <code>${escapeHtml(statusLabel)}</code>`;
+          } catch (err) {
+            const msg = err instanceof Error ? err.message : String(err);
+            return `❌ Could not add <code>${escapeHtml(rawTarget)}</code>: ${escapeHtml(msg)}`;
+          }
+        },
+        removeTarget: async (identifier: string) => {
+          const removed = tracker.unregisterUser(identifier);
+          if (!removed) {
+            return `⚠️ Target <code>${escapeHtml(identifier)}</code> is not in the tracked list.`;
+          }
+          updateEnvTargetUsers(config.envFilePath, tracker.getSourceIdentifiers());
+          logger.info(`Removed target via bot command: ${removed.displayName} (${removed.userId})`);
+          return `🗑 Stopped tracking <b>${escapeHtml(removed.displayName)}</b>.`;
+        },
+        isPaused: () => isPaused,
+        setPaused: (paused: boolean) => {
+          isPaused = paused;
+          logger.info(`Presence alerts ${paused ? "paused" : "resumed"} via bot command`);
+        },
+        getSummary: () => history.formatDailySummaryHtml(new Date()),
+      },
+      (html) => botReplyNotifier.send(html),
+      logger
+    );
+  }
+
+  if (config.enableDailySummary) {
+    let lastSentDateKey = "";
+    summaryTimer = setInterval(() => {
+      const now = new Date();
+      const { dateKey, minutesOfDay } = getLocalTimeParts(now, config.timezone);
+      if (dateKey !== lastSentDateKey && minutesOfDay >= config.dailySummaryMinutes) {
+        lastSentDateKey = dateKey;
+        const summaryHtml = history.formatDailySummaryHtml(now);
+        void notifier
+          .send(summaryHtml, {
+            eventType: "summary",
+            timestamp: now.toISOString(),
+          })
+          .catch((err) => {
+            const msg = err instanceof Error ? err.message : String(err);
+            logger.error(`Failed to send daily summary: ${msg}`);
+          });
+      }
+    }, 30_000);
+    summaryTimer.unref();
+  }
+
   if (config.notifyOnStartup) {
     const startupMsg = `🚀 <b>Telegram Online Notifier started</b>\n${startupLines.join("\n")}`;
     try {
-      await notifier.send(startupMsg);
+      await notifier.send(startupMsg, {
+        eventType: "startup",
+        timestamp: new Date().toISOString(),
+      });
     } catch (err) {
       const errMsg = err instanceof Error ? err.message : String(err);
       logger.error(`Failed to send startup notification: ${errMsg}`);
