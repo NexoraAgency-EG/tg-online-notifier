@@ -2,8 +2,8 @@
   "name": "tg-online-notifier",
   "version": "1.0.0",
   "description": "Event-driven Telegram presence monitor that notifies you when specific users come online or go offline via Bot API or Saved Messages.",
-  "main": "dist/cli.js",
-  "types": "dist/cli.d.ts",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
   "bin": {
     "tg-online-notifier": "dist/cli.js"
   },
@@ -12,10 +12,12 @@
     "dev": "tsc --watch",
     "start": "node dist/cli.js start",
     "init": "node dist/cli.js init",
+    "doctor": "node dist/cli.js doctor",
+    "doctor:test": "node dist/cli.js doctor --send-test",
     "generate-session": "node dist/cli.js session",
     "typecheck": "tsc -p tsconfig.test.json --noEmit",
     "test": "tsc -p tsconfig.test.json && node --test dist-tests/tests/*.test.js",
-    "prepublishOnly": "npm run typecheck && npm run build"
+    "prepublishOnly": "npm run typecheck && npm run test && npm run build"
   },
   "keywords": [
     "telegram",

@@ -7,49 +7,14 @@ import { AppConfig } from "./config";
 import { startHealthServer } from "./healthServer";
 import { Logger } from "./logger";
 import { BotApiNotifier, Notifier, SavedMessagesNotifier } from "./notifier";
+import { buildUserDisplayName, extractUserStatus, resolveEntityIdentifier } from "./telegramHelpers";
 import { escapeHtml, StatusTracker, TrackedUser } from "./tracker";
-
-function buildDisplayName(user: Api.User): string {
-  const parts = [user.firstName, user.lastName].filter((p): p is string => Boolean(p));
-  if (parts.length > 0) {
-    return parts.join(" ");
-  }
-  if (user.username) {
-    return `@${user.username}`;
-  }
-  return user.id.toString();
-}
-
-function extractInitialStatus(user: Api.User): {
-  initialOnline: boolean | null;
-  statusLabel: string;
-} {
-  const status = user.status;
-  if (status instanceof Api.UserStatusOnline) {
-    return { initialOnline: true, statusLabel: "online" };
-  }
-  if (status instanceof Api.UserStatusOffline) {
-    return { initialOnline: false, statusLabel: "offline" };
-  }
-  const name = status ? status.className : "Hidden";
-  return { initialOnline: null, statusLabel: `hidden (${name})` };
-}
 
 function mapTeleprotoLogLevel(level: AppConfig["logLevel"]): TeleprotoLogLevel {
   if (level === "DEBUG") return TeleprotoLogLevel.DEBUG;
   if (level === "WARN") return TeleprotoLogLevel.WARN;
   if (level === "ERROR") return TeleprotoLogLevel.ERROR;
   return TeleprotoLogLevel.INFO;
-}
-
-function resolveEntityIdentifier(raw: string): string | number {
-  if (/^\d+$/.test(raw)) {
-    const num = Number(raw);
-    if (Number.isSafeInteger(num)) {
-      return num;
-    }
-  }
-  return raw;
 }
 
 export async function runMonitor(config: AppConfig): Promise<void> {
@@ -115,7 +80,7 @@ export async function runMonitor(config: AppConfig): Promise<void> {
   isConnected = true;
 
   const me = await client.getMe();
-  logger.info(`Connected as ${buildDisplayName(me)} (id=${me.id.toString()})`);
+  logger.info(`Connected as ${buildUserDisplayName(me)} (id=${me.id.toString()})`);
 
   const notifier: Notifier =
     config.botToken && config.notifyChatId
@@ -140,10 +105,10 @@ export async function runMonitor(config: AppConfig): Promise<void> {
 
       const tracked: TrackedUser = {
         userId: entity.id.toString(),
-        displayName: buildDisplayName(entity),
+        displayName: buildUserDisplayName(entity),
         username: entity.username,
       };
-      const { initialOnline, statusLabel } = extractInitialStatus(entity);
+      const { initialOnline, statusLabel } = extractUserStatus(entity);
       tracker.registerUser(tracked, initialOnline);
 
       logger.info(

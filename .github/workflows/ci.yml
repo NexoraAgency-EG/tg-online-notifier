@@ -30,3 +30,9 @@ jobs:
 
       - name: Run tests
         run: npm test
+
+      - name: Build and verify CLI
+        run: |
+          npm run build
+          node dist/cli.js --version
+          node dist/cli.js --help

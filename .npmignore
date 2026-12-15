@@ -9,5 +9,8 @@ Dockerfile
 tsconfig.json
 tsconfig.test.json
 start.bat
+setup.bat
+start.sh
+.editorconfig
 *.log
 .env

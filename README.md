@@ -114,6 +114,12 @@ Run the interactive setup wizard to generate `.env` and `TG_SESSION_STRING`:
 npm run init
 ```
 
+Verify your credentials, target visibility, and send a test alert:
+
+```bash
+npm run doctor:test
+```
+
 Start the monitor:
 
 ```bash
@@ -134,19 +140,20 @@ Now you can run `tg-online-notifier` from any directory:
 
 ```bash
 tg-online-notifier init
+tg-online-notifier doctor --send-test
 tg-online-notifier start
 ```
 
 *(Once published to npm, users can also run `npx tg-online-notifier init` or `npm install -g tg-online-notifier` directly.)*
 
-### Option C: Windows One-Click Launcher (`start.bat`)
+### Option C: One-Click Launchers (`start.bat` / `setup.bat` / `start.sh`)
 
-On Windows, simply double-click [`start.bat`](start.bat) (or create a Desktop shortcut to it):
-
-- Automatically installs `node_modules` and builds `dist/` if missing.
-- Launches the interactive setup wizard automatically if `.env` does not exist yet.
-- Starts the monitor right away.
-- **Auto-start with Windows:** Press `Win + R`, run `shell:startup`, and place a shortcut to `start.bat` inside that folder.
+- **Windows:**
+  - Double-click [`setup.bat`](setup.bat) to run the setup wizard + diagnostics check.
+  - Double-click [`start.bat`](start.bat) (or create a Desktop shortcut to it) to install, build, and start monitoring automatically.
+  - **Auto-start with Windows:** Press `Win + R`, run `shell:startup`, and place a shortcut to `start.bat` inside that folder.
+- **Linux / macOS:**
+  - Run `chmod +x start.sh && ./start.sh`.
 
 ---
 
@@ -282,7 +289,31 @@ sudo journalctl -u tg-online-notifier -f
 ```bash
 npm run typecheck   # Strict TypeScript check
 npm test            # Builds project and runs Node built-in test suite
+npm run build       # Compiles TypeScript into dist/
+npm run doctor      # Validates .env, Telegram session, and target visibility
 npm run dev         # Watch mode compilation
+```
+
+### Project Structure
+
+```text
+├── src/
+│   ├── cli.ts              # CLI commands: start, init, doctor, session
+│   ├── config.ts           # .env loading & validation
+│   ├── doctor.ts           # Pre-flight connection & privacy diagnostics
+│   ├── healthServer.ts     # Lightweight HTTP /health endpoint
+│   ├── index.ts            # Public library exports
+│   ├── logger.ts           # Structured console logger
+│   ├── monitor.ts          # Teleproto event-driven presence listener
+│   ├── notifier.ts         # Bot API & Saved Messages alert senders
+│   ├── setup.ts            # Interactive setup & session wizard
+│   ├── telegramHelpers.ts  # Shared entity/status formatting helpers
+│   └── tracker.ts          # Presence state machine & cooldown logic
+├── tests/                  # Unit tests (Node built-in test runner)
+├── deploy/                 # systemd unit template
+├── app.js                  # Shared Node.js hosting startup file
+├── start.bat / setup.bat   # Windows one-click launchers
+└── start.sh                # Linux/macOS one-click launcher
 ```
 
 ---

@@ -4,6 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 import dotenv from "dotenv";
 import { loadConfig } from "./config";
+import { runDoctor } from "./doctor";
 import { runMonitor } from "./monitor";
 import { generateSessionInteractive, runInitWizard } from "./setup";
 
@@ -27,18 +28,21 @@ Usage:
 
 Commands:
   start                 Start monitoring target users (default)
-  init                  Interactive setup wizard (creates .env + session string)
+  init                  Interactive setup wizard (creates or updates .env)
+  doctor                Validate config, Telegram session, and target visibility
   session               Sign in and print a TG_SESSION_STRING
 
 Options:
   --env <path>          Path to a custom .env file (default: ./.env)
+  --send-test           With 'doctor': send a test notification message
   -h, --help            Show this help message
   -v, --version         Show version number
 
 Examples:
-  npx tg-online-notifier init
-  npx tg-online-notifier start --env /path/to/.env
-  npx tg-online-notifier session
+  tg-online-notifier init
+  tg-online-notifier doctor --send-test
+  tg-online-notifier start --env /path/to/.env
+  tg-online-notifier session
 `);
 }
 
@@ -64,8 +68,10 @@ async function main(): Promise<void> {
     }
   }
 
+  const sendTest = args.includes("--send-test");
+
   const positional = args.filter((arg, idx) => {
-    if (arg === "--env") return false;
+    if (arg === "--env" || arg === "--send-test") return false;
     if (envIndex !== -1 && idx === envIndex + 1) return false;
     return !arg.startsWith("-");
   });
@@ -74,6 +80,14 @@ async function main(): Promise<void> {
 
   if (command === "init") {
     await runInitWizard(envPath ?? ".env");
+    return;
+  }
+
+  if (command === "doctor") {
+    const report = await runDoctor({ envPath, sendTest });
+    if (!report.authorized || report.targets.every((t) => !t.resolved)) {
+      process.exitCode = 1;
+    }
     return;
   }
 

@@ -7,6 +7,10 @@ export interface HealthSnapshot {
   onlineTargets: number;
 }
 
+/**
+ * Starts a lightweight HTTP server exposing GET / and GET /health.
+ * Useful for Node.js shared hosting (Passenger) and PaaS readiness probes.
+ */
 export function startHealthServer(
   host: string,
   port: number,
@@ -37,7 +41,13 @@ export function startHealthServer(
     res.end(JSON.stringify(body));
   });
 
-  server.on("error", (err) => {
+  server.on("error", (err: NodeJS.ErrnoException) => {
+    if (err.code === "EADDRINUSE") {
+      logger.warn(
+        `Port ${port} is already in use; health server disabled. Set PORT=3001 (or another free port) in .env if needed.`
+      );
+      return;
+    }
     logger.error(`Health HTTP server error: ${err.message}`);
   });
 
