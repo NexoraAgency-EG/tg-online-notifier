@@ -36,7 +36,11 @@ jobs:
           generate_release_notes: true
 
       - name: Publish to npm (when NPM_TOKEN secret is set)
-        if: ${{ secrets.NPM_TOKEN != '' }}
-        run: npm publish --access public
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          if [ -n "${NODE_AUTH_TOKEN:-}" ]; then
+            npm publish --access public
+          else
+            echo "NPM_TOKEN secret is not configured; skipping npm publish."
+          fi
