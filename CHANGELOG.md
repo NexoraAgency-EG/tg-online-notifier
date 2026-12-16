@@ -5,6 +5,13 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.2.0] - 2026-12-16
+
+### Added
+- Built-in responsive **Web Dashboard** on `/` (`ENABLE_DASHBOARD`, `DASHBOARD_TOKEN`) with live target status, today's sessions/online time, Pause/Resume toggle, Send Summary trigger, and CSV download.
+- CSV presence history export via `GET /api/export.csv` and `tg-online-notifier export-csv --out history.csv` (with spreadsheet formula-injection protection).
+- Automated GitHub Container Registry (**GHCR**) Docker image builds (`ghcr.io/nexoraagency-eg/tg-online-notifier`) in `.github/workflows/release.yml`.
+
 ## [1.1.0] - 2026-12-15
 
 ### Added

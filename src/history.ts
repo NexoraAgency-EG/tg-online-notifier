@@ -138,6 +138,77 @@ export class PresenceHistoryStore {
     return Object.values(day);
   }
 
+  getTodayStatsMap(now: Date = new Date()): Map<string, { sessionsCount: number; totalOnlineSeconds: number; lastSeenAt?: string }> {
+    const { dateKey } = getLocalTimeParts(now, this.timezone);
+    const map = new Map<string, { sessionsCount: number; totalOnlineSeconds: number; lastSeenAt?: string }>();
+    for (const entry of this.getDayStats(dateKey)) {
+      let totalSecs = entry.totalOnlineSeconds;
+      if (entry.activeSessionStartedAt) {
+        totalSecs += Math.max(
+          0,
+          Math.round((now.getTime() - new Date(entry.activeSessionStartedAt).getTime()) / 1000)
+        );
+      }
+      map.set(entry.userId, {
+        sessionsCount: entry.sessionsCount,
+        totalOnlineSeconds: totalSecs,
+        lastSeenAt: entry.lastSeenAt,
+      });
+    }
+    return map;
+  }
+
+  exportCsv(now: Date = new Date()): string {
+    const csvCell = (val: string | number | undefined): string => {
+      const str = String(val ?? "");
+      // Prevent spreadsheet formula injection on untrusted Telegram display names
+      const safe = /^[=+\-@\t\r]/.test(str) ? `'${str}` : str;
+      return `"${safe.replaceAll('"', '""')}"`;
+    };
+
+    const header = [
+      "date",
+      "user_id",
+      "display_name",
+      "username",
+      "sessions_count",
+      "total_online_seconds",
+      "total_online_formatted",
+      "first_seen_at",
+      "last_seen_at",
+    ].join(",");
+
+    const rows: string[] = [header];
+    const dayKeys = Object.keys(this.data.days).sort();
+    for (const dateKey of dayKeys) {
+      const entries = Object.values(this.data.days[dateKey] ?? {});
+      for (const entry of entries) {
+        let totalSecs = entry.totalOnlineSeconds;
+        if (entry.activeSessionStartedAt) {
+          totalSecs += Math.max(
+            0,
+            Math.round((now.getTime() - new Date(entry.activeSessionStartedAt).getTime()) / 1000)
+          );
+        }
+        rows.push(
+          [
+            csvCell(dateKey),
+            csvCell(entry.userId),
+            csvCell(entry.displayName),
+            csvCell(entry.username ? entry.username.replace(/^@/, "") : ""),
+            csvCell(entry.sessionsCount),
+            csvCell(totalSecs),
+            csvCell(formatDuration(totalSecs)),
+            csvCell(entry.firstSeenAt ?? ""),
+            csvCell(entry.lastSeenAt ?? ""),
+          ].join(",")
+        );
+      }
+    }
+
+    return rows.join("\n") + "\n";
+  }
+
   formatDailySummaryHtml(now: Date = new Date()): string {
     const { dateKey } = getLocalTimeParts(now, this.timezone);
     const entries = this.getDayStats(dateKey);

@@ -43,10 +43,11 @@ An open-source, lightweight, **event-driven** Node.js & TypeScript service that 
   - Optional secondary **Webhook** delivery (`WEBHOOK_URL`) with auto-formatting for Discord, Slack, and generic JSON (n8n / Zapier).
 - **Interactive Bot Commands:** Manage targets dynamically right from Telegram (`/list`, `/add`, `/remove`, `/pause`, `/resume`, `/summary`) when `BOT_TOKEN` is configured.
 - **Quiet Hours & Daily Summary:** Silence or mute alerts overnight (`QUIET_HOURS`) and receive an automated end-of-day presence summary (`ENABLE_DAILY_SUMMARY`).
+- **Built-in Web Dashboard & CSV Export:** Live status UI at `http://localhost:3000/` (with optional `DASHBOARD_TOKEN` protection), Pause/Resume controls, and CSV history export (`GET /api/export.csv` or `npm run export-csv`).
 - **Optional Offline Alerts + Duration:** Enable `NOTIFY_OFFLINE=true` to see when a tracked user goes offline and how long they stayed online.
 - **Multi-Target Tracking:** Monitor one or multiple users via `@username`, phone number, or numeric Telegram ID.
 - **Interactive Setup & Diagnostics:** `init` wizard to generate `.env` + `TG_SESSION_STRING`, and `doctor` to verify connectivity and target visibility before running.
-- **Shared Hosting & Cloud Ready:** Includes `app.js` startup file and an optional `/health` HTTP endpoint for Phusion Passenger / Node.js hosting panels, plus `Dockerfile`, `docker-compose.yml`, PM2, and `systemd` configs.
+- **Shared Hosting & Cloud Ready:** Includes `app.js` startup file and `/health` + Web Dashboard HTTP server for Phusion Passenger / Node.js hosting panels, plus pre-built GHCR Docker images, `docker-compose.yml`, PM2, and `systemd` configs.
 
 ---
 
@@ -218,6 +219,14 @@ docker compose up -d --build
 docker compose logs -f
 ```
 
+Or pull the pre-built image from GitHub Container Registry (GHCR):
+
+```bash
+docker run -d --name tg-online-notifier --restart unless-stopped \
+  --env-file .env -p 3000:3000 \
+  ghcr.io/nexoraagency-eg/tg-online-notifier:latest
+```
+
 ---
 
 ### Option 3: Linux VPS with PM2 or `systemd`
@@ -275,9 +284,11 @@ sudo journalctl -u tg-online-notifier -f
 | `DAILY_SUMMARY_TIME` | No | `23:55` | Local time (`HH:MM`) to send the daily summary |
 | `HISTORY_FILE` | No | `data/history.json` | Path for local daily presence history JSON |
 | `LOG_LEVEL` | No | `INFO` | `DEBUG`, `INFO`, `WARN`, `ERROR` |
-| `ENABLE_HEALTH_SERVER` | No | `true` if `PORT` set | Enable HTTP `/health` endpoint |
-| `PORT` | No | `3000` | Port for health HTTP server |
-| `HOST` | No | `0.0.0.0` | Bind address for health HTTP server |
+| `ENABLE_HEALTH_SERVER` | No | `true` if `PORT` set | Enable HTTP `/health` and Web Dashboard server |
+| `ENABLE_DASHBOARD` | No | `true` | Serve the Web Dashboard UI at `/` and `/api/*` endpoints |
+| `DASHBOARD_TOKEN` | No | Empty | Secret token to protect `/` & `/api/*` when exposed publicly |
+| `PORT` | No | `3000` | Port for HTTP server |
+| `HOST` | No | `0.0.0.0` | Bind address for HTTP server |
 
 ### Interactive Bot Commands (When `BOT_TOKEN` is Set)
 
@@ -314,6 +325,7 @@ npm run typecheck   # Strict TypeScript check
 npm test            # Builds project and runs Node built-in test suite
 npm run build       # Compiles TypeScript into dist/
 npm run doctor      # Validates .env, Telegram session, and target visibility
+npm run export-csv  # Exports local presence history CSV to stdout
 npm run dev         # Watch mode compilation
 ```
 

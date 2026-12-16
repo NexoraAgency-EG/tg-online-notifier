@@ -5,6 +5,7 @@ import path from "node:path";
 import dotenv from "dotenv";
 import { loadConfig } from "./config";
 import { runDoctor } from "./doctor";
+import { PresenceHistoryStore } from "./history";
 import { runMonitor } from "./monitor";
 import { generateSessionInteractive, runInitWizard } from "./setup";
 
@@ -31,9 +32,11 @@ Commands:
   init                  Interactive setup wizard (creates or updates .env)
   doctor                Validate config, Telegram session, and target visibility
   session               Sign in and print a TG_SESSION_STRING
+  export-csv            Export recorded presence history to CSV
 
 Options:
   --env <path>          Path to a custom .env file (default: ./.env)
+  --out <path>          With 'export-csv': write CSV to file instead of stdout
   --send-test           With 'doctor': send a test notification message
   -h, --help            Show this help message
   -v, --version         Show version number
@@ -41,6 +44,7 @@ Options:
 Examples:
   tg-online-notifier init
   tg-online-notifier doctor --send-test
+  tg-online-notifier export-csv --out history.csv
   tg-online-notifier start --env /path/to/.env
   tg-online-notifier session
 `);
@@ -68,15 +72,39 @@ async function main(): Promise<void> {
     }
   }
 
+  let outPath: string | undefined;
+  const outIndex = args.indexOf("--out");
+  if (outIndex !== -1) {
+    outPath = args[outIndex + 1];
+    if (!outPath) {
+      throw new Error("--out requires a file path");
+    }
+  }
+
   const sendTest = args.includes("--send-test");
 
   const positional = args.filter((arg, idx) => {
-    if (arg === "--env" || arg === "--send-test") return false;
+    if (arg === "--env" || arg === "--out" || arg === "--send-test") return false;
     if (envIndex !== -1 && idx === envIndex + 1) return false;
+    if (outIndex !== -1 && idx === outIndex + 1) return false;
     return !arg.startsWith("-");
   });
 
   const command = positional[0] ?? "start";
+
+  if (command === "export-csv") {
+    const config = loadConfig({ envPath, requireTargets: false, requireSession: false });
+    const store = new PresenceHistoryStore(config.historyFile, config.timezone);
+    const csv = store.exportCsv(new Date());
+    if (outPath) {
+      const resolvedOut = path.resolve(process.cwd(), outPath);
+      fs.writeFileSync(resolvedOut, csv, "utf8");
+      console.log(`Exported CSV history to ${resolvedOut}`);
+    } else {
+      process.stdout.write(csv);
+    }
+    return;
+  }
 
   if (command === "init") {
     await runInitWizard(envPath ?? ".env");

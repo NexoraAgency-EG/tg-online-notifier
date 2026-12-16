@@ -37,5 +37,11 @@ export type { BotCommandContext, BotCommandLoopHandle } from "./botCommands";
 export { runMonitor } from "./monitor";
 export { runDoctor } from "./doctor";
 export type { DoctorOptions, DoctorReport } from "./doctor";
-export { startHealthServer } from "./healthServer";
-export type { HealthSnapshot } from "./healthServer";
+export { startHealthServer, isDashboardAuthorized } from "./healthServer";
+export type {
+  DashboardTargetRow,
+  HealthServerHandlers,
+  HealthServerOptions,
+  HealthSnapshot,
+} from "./healthServer";
+export { renderDashboardHtml } from "./dashboardHtml";

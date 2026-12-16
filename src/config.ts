@@ -30,6 +30,8 @@ export interface AppConfig {
   enableBotCommands: boolean;
   logLevel: LogLevel;
   enableHealthServer: boolean;
+  enableDashboard: boolean;
+  dashboardToken?: string;
   port: number;
   host: string;
   envFilePath?: string;
@@ -217,6 +219,8 @@ export function loadConfig(options: LoadConfigOptions = {}): AppConfig {
 
   const hasEnvPort = Boolean((process.env.PORT ?? "").trim());
   const enableHealthServer = parseBool(process.env.ENABLE_HEALTH_SERVER, hasEnvPort);
+  const enableDashboard = parseBool(process.env.ENABLE_DASHBOARD, true);
+  const dashboardToken = (process.env.DASHBOARD_TOKEN ?? "").trim() || undefined;
   const host = (process.env.HOST ?? "0.0.0.0").trim() || "0.0.0.0";
 
   return {
@@ -239,6 +243,8 @@ export function loadConfig(options: LoadConfigOptions = {}): AppConfig {
     enableBotCommands,
     logLevel,
     enableHealthServer,
+    enableDashboard,
+    dashboardToken,
     port,
     host,
     envFilePath: resolvedEnvFile,

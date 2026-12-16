@@ -4,8 +4,8 @@ import { UserUpdate, UserUpdateEvent } from "teleproto/events/UserUpdate";
 import { LogLevel as TeleprotoLogLevel } from "teleproto/extensions/Logger";
 import { StringSession } from "teleproto/sessions";
 import { BotCommandLoopHandle, startBotCommandLoop } from "./botCommands";
-import { AppConfig, updateEnvTargetUsers } from "./config";
-import { startHealthServer } from "./healthServer";
+import { AppConfig, formatTimestampInTimezone, updateEnvTargetUsers } from "./config";
+import { DashboardTargetRow, startHealthServer } from "./healthServer";
 import { PresenceHistoryStore } from "./history";
 import { Logger } from "./logger";
 import {
@@ -17,7 +17,7 @@ import {
 } from "./notifier";
 import { getLocalTimeParts, isWithinQuietHours } from "./quietHours";
 import { buildUserDisplayName, extractUserStatus, resolveEntityIdentifier } from "./telegramHelpers";
-import { escapeHtml, StatusTracker, TrackedUser } from "./tracker";
+import { escapeHtml, formatDuration, StatusTracker, TrackedUser } from "./tracker";
 
 function mapTeleprotoLogLevel(level: AppConfig["logLevel"]): TeleprotoLogLevel {
   if (level === "DEBUG") return TeleprotoLogLevel.DEBUG;
@@ -58,20 +58,68 @@ export async function runMonitor(config: AppConfig): Promise<void> {
   });
 
   const history = new PresenceHistoryStore(
-    config.enableDailySummary || config.enableBotCommands ? config.historyFile : null,
+    config.enableDailySummary || config.enableBotCommands || config.enableDashboard
+      ? config.historyFile
+      : null,
     config.timezone
   );
+
+  let activeNotifier: Notifier | undefined;
 
   if (config.enableHealthServer) {
     healthServer = startHealthServer(
       config.host,
       config.port,
-      () => ({
-        connected: isConnected,
-        trackedTargets: tracker.trackedCount,
-        onlineTargets: tracker.onlineCount,
-      }),
-      logger
+      {
+        getSnapshot: () => {
+          const now = new Date();
+          const statsMap = history.getTodayStatsMap(now);
+          const targets: DashboardTargetRow[] = tracker.listUsers().map(({ user, isOnline }) => {
+            const st = statsMap.get(user.userId);
+            return {
+              userId: user.userId,
+              displayName: user.displayName,
+              username: user.username,
+              status: isOnline === true ? "online" : isOnline === false ? "offline" : "hidden",
+              sessionsToday: st?.sessionsCount ?? 0,
+              totalOnlineFormatted: formatDuration(st?.totalOnlineSeconds ?? 0),
+              lastSeenFormatted: st?.lastSeenAt
+                ? formatTimestampInTimezone(new Date(st.lastSeenAt), config.timezone)
+                : undefined,
+            };
+          });
+
+          return {
+            connected: isConnected,
+            paused: isPaused,
+            trackedTargets: tracker.trackedCount,
+            onlineTargets: tracker.onlineCount,
+            timezone: config.timezone,
+            quietHours: config.quietHours?.raw ?? null,
+            targets,
+          };
+        },
+        setPaused: (paused: boolean) => {
+          isPaused = paused;
+          logger.info(`Presence alerts ${paused ? "paused" : "resumed"} via dashboard`);
+        },
+        sendSummary: async () => {
+          if (!activeNotifier) {
+            throw new Error("Notifier is not ready yet");
+          }
+          const now = new Date();
+          await activeNotifier.send(history.formatDailySummaryHtml(now), {
+            eventType: "summary",
+            timestamp: now.toISOString(),
+          });
+        },
+        exportCsv: () => history.exportCsv(new Date()),
+      },
+      logger,
+      {
+        enableDashboard: config.enableDashboard,
+        dashboardToken: config.dashboardToken,
+      }
     );
   }
 
@@ -126,6 +174,7 @@ export async function runMonitor(config: AppConfig): Promise<void> {
     : undefined;
 
   const notifier = new CompositeNotifier(primaryNotifier, webhookNotifier, logger);
+  activeNotifier = notifier;
 
   const resolveAndRegister = async (
     rawTarget: string
