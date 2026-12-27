@@ -2,6 +2,7 @@ import { Api, TelegramClient } from "teleproto";
 import { LogLevel as TeleprotoLogLevel } from "teleproto/extensions/Logger";
 import { StringSession } from "teleproto/sessions";
 import { loadConfig } from "./config";
+import { getMessages } from "./i18n";
 import { BotApiNotifier, Notifier, SavedMessagesNotifier } from "./notifier";
 import { buildUserDisplayName, extractUserStatus, resolveEntityIdentifier } from "./telegramHelpers";
 
@@ -126,9 +127,7 @@ export async function runDoctor(options: DoctorOptions = {}): Promise<DoctorRepo
           ? new BotApiNotifier(config.botToken, config.notifyChatId)
           : new SavedMessagesNotifier(client);
 
-      await notifier.send(
-        "✅ <b>tg-online-notifier test alert</b>\nYour notification delivery is working properly."
-      );
+      await notifier.send(getMessages(config.locale).testAlert);
       report.testAlertSent = true;
       console.log("\n✔ Test notification sent successfully!");
     } else {

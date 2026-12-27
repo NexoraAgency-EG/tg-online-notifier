@@ -1,4 +1,6 @@
 import { formatTimestampInTimezone } from "./config";
+import { getMessages, Locale } from "./i18n";
+import { getLocalTimeParts } from "./quietHours";
 
 export function escapeHtml(input: string): string {
   return input
@@ -41,12 +43,16 @@ interface UserState {
   isOnline: boolean | null;
   onlineSince: Date | null;
   lastOnlineNotifiedAt: Date | null;
+  lastNotifiedDateKey: string | null;
 }
 
 export interface StatusTrackerOptions {
   cooldownSeconds?: number;
   notifyOffline?: boolean;
+  notifyOncePerDay?: boolean;
+  mutualOnlineAlert?: boolean;
   timezone?: string;
+  locale?: Locale;
 }
 
 export interface StatusTransition {
@@ -54,6 +60,7 @@ export interface StatusTransition {
   isOnline: boolean;
   message: string;
   shouldNotify: boolean;
+  mutualOnlineMessage?: string;
   durationSeconds?: number;
   timestamp: Date;
 }
@@ -61,14 +68,21 @@ export interface StatusTransition {
 export class StatusTracker {
   private readonly cooldownSeconds: number;
   private readonly notifyOffline: boolean;
+  private readonly notifyOncePerDay: boolean;
+  private readonly mutualOnlineAlert: boolean;
   private readonly timezone: string;
+  private readonly locale: Locale;
   private readonly users = new Map<string, TrackedUser>();
   private readonly states = new Map<string, UserState>();
+  private mutualActive = false;
 
   constructor(options: StatusTrackerOptions = {}) {
     this.cooldownSeconds = options.cooldownSeconds ?? 60;
     this.notifyOffline = options.notifyOffline ?? false;
+    this.notifyOncePerDay = options.notifyOncePerDay ?? false;
+    this.mutualOnlineAlert = options.mutualOnlineAlert ?? false;
     this.timezone = options.timezone ?? "UTC";
+    this.locale = options.locale ?? "en";
   }
 
   registerUser(
@@ -81,7 +95,9 @@ export class StatusTracker {
       isOnline: initialOnline,
       onlineSince: initialOnline === true ? now : null,
       lastOnlineNotifiedAt: null,
+      lastNotifiedDateKey: null,
     });
+    this.mutualActive = this.onlineCount >= 2;
   }
 
   unregisterUser(identifier: string): TrackedUser | null {
@@ -92,6 +108,7 @@ export class StatusTracker {
       if (id === identifier.trim() || (uname && uname === normalized) || (source && source === normalized)) {
         this.users.delete(id);
         this.states.delete(id);
+        this.mutualActive = this.onlineCount >= 2;
         return user;
       }
     }
@@ -112,6 +129,16 @@ export class StatusTracker {
       result.push({ user, isOnline: this.states.get(id)?.isOnline ?? null });
     }
     return result;
+  }
+
+  getOnlineUsers(): TrackedUser[] {
+    const online: TrackedUser[] = [];
+    for (const [id, user] of this.users.entries()) {
+      if (this.states.get(id)?.isOnline === true) {
+        online.push(user);
+      }
+    }
+    return online;
   }
 
   getSourceIdentifiers(): string[] {
@@ -146,6 +173,8 @@ export class StatusTracker {
       return null;
     }
 
+    const msgs = getMessages(this.locale);
+
     if (isOnline) {
       if (state.isOnline === true) {
         return null;
@@ -154,28 +183,42 @@ export class StatusTracker {
       state.isOnline = true;
       state.onlineSince = now;
 
-      let withinCooldown = false;
-      if (state.lastOnlineNotifiedAt !== null) {
+      const { dateKey } = getLocalTimeParts(now, this.timezone);
+      let shouldNotify = true;
+
+      if (this.notifyOncePerDay && state.lastNotifiedDateKey === dateKey) {
+        shouldNotify = false;
+      } else if (state.lastOnlineNotifiedAt !== null) {
         const elapsedSeconds = (now.getTime() - state.lastOnlineNotifiedAt.getTime()) / 1000;
         if (elapsedSeconds < this.cooldownSeconds) {
-          withinCooldown = true;
+          shouldNotify = false;
         }
       }
 
-      if (!withinCooldown) {
+      if (shouldNotify) {
         state.lastOnlineNotifiedAt = now;
+        state.lastNotifiedDateKey = dateKey;
       }
 
       const formattedTime = formatTimestampInTimezone(now, this.timezone);
-      const message =
-        `🟢 ${formatUserLabelHtml(user)} is now <b>online</b>\n` +
-        `🕒 ${escapeHtml(formattedTime)}`;
+      const message = msgs.onlineAlert(formatUserLabelHtml(user), escapeHtml(formattedTime));
+
+      let mutualOnlineMessage: string | undefined;
+      if (this.mutualOnlineAlert) {
+        const onlineUsers = this.getOnlineUsers();
+        if (onlineUsers.length >= 2 && !this.mutualActive) {
+          this.mutualActive = true;
+          const usersHtml = onlineUsers.map((u) => formatUserLabelHtml(u)).join(" + ");
+          mutualOnlineMessage = msgs.mutualOnlineAlert(usersHtml, escapeHtml(formattedTime));
+        }
+      }
 
       return {
         user,
         isOnline: true,
         message,
-        shouldNotify: !withinCooldown,
+        shouldNotify,
+        mutualOnlineMessage,
         timestamp: now,
       };
     }
@@ -185,6 +228,10 @@ export class StatusTracker {
     state.isOnline = false;
     state.onlineSince = null;
 
+    if (this.onlineCount < 2) {
+      this.mutualActive = false;
+    }
+
     if (!wasOnline) {
       return null;
     }
@@ -192,15 +239,8 @@ export class StatusTracker {
     const durationSeconds =
       onlineSince !== null ? Math.max(0, Math.round((now.getTime() - onlineSince.getTime()) / 1000)) : undefined;
     const formattedTime = formatTimestampInTimezone(now, this.timezone);
-    const durationLine =
-      durationSeconds !== undefined
-        ? `\n⏱ Online for: <code>${escapeHtml(formatDuration(durationSeconds))}</code>`
-        : "";
-
-    const message =
-      `⚪ ${formatUserLabelHtml(user)} went <b>offline</b>\n` +
-      `🕒 ${escapeHtml(formattedTime)}` +
-      durationLine;
+    const durationHtml = durationSeconds !== undefined ? escapeHtml(formatDuration(durationSeconds)) : undefined;
+    const message = msgs.offlineAlert(formatUserLabelHtml(user), escapeHtml(formattedTime), durationHtml);
 
     return {
       user,

@@ -1,6 +1,7 @@
 import crypto from "node:crypto";
 import http from "node:http";
 import { renderDashboardHtml } from "./dashboardHtml";
+import { RecentActivityEvent, TimelineSegment } from "./history";
 import { Logger } from "./logger";
 
 export interface DashboardTargetRow {
@@ -11,6 +12,7 @@ export interface DashboardTargetRow {
   sessionsToday: number;
   totalOnlineFormatted: string;
   lastSeenFormatted?: string;
+  timelineSegments: TimelineSegment[];
 }
 
 export interface HealthSnapshot {
@@ -19,8 +21,10 @@ export interface HealthSnapshot {
   trackedTargets: number;
   onlineTargets: number;
   timezone: string;
+  locale: string;
   quietHours: string | null;
   targets: DashboardTargetRow[];
+  recentEvents: RecentActivityEvent[];
 }
 
 export interface HealthServerHandlers {
@@ -28,6 +32,8 @@ export interface HealthServerHandlers {
   setPaused: (paused: boolean) => void;
   sendSummary: () => Promise<void>;
   exportCsv: () => string;
+  addTarget?: (target: string) => Promise<DashboardTargetRow>;
+  removeTarget?: (identifier: string) => Promise<boolean>;
 }
 
 export interface HealthServerOptions {
@@ -64,6 +70,24 @@ export function isDashboardAuthorized(
     return false;
   }
   return crypto.timingSafeEqual(a, b);
+}
+
+async function readJsonBody(req: http.IncomingMessage, maxBytes = 4096): Promise<Record<string, unknown>> {
+  const chunks: Buffer[] = [];
+  let total = 0;
+  for await (const chunk of req) {
+    const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+    total += buf.length;
+    if (total > maxBytes) {
+      throw new Error("Request body too large");
+    }
+    chunks.push(buf);
+  }
+  const raw = Buffer.concat(chunks).toString("utf8").trim();
+  if (!raw) {
+    return {};
+  }
+  return JSON.parse(raw) as Record<string, unknown>;
 }
 
 /**
@@ -134,11 +158,46 @@ export function startHealthServer(
             connected: snap.connected,
             paused: snap.paused,
             timezone: snap.timezone,
+            locale: snap.locale,
             quietHours: snap.quietHours,
             uptimeSeconds: Math.floor((Date.now() - startedAt) / 1000),
             targets: snap.targets,
+            recentEvents: snap.recentEvents,
           })
         );
+        return;
+      }
+
+      if (req.method === "POST" && urlPath === "/api/targets" && handlers.addTarget) {
+        try {
+          const body = await readJsonBody(req);
+          const rawTarget = typeof body.target === "string" ? body.target.trim() : "";
+          if (!rawTarget) {
+            res.writeHead(400, { "Content-Type": "application/json" });
+            res.end(JSON.stringify({ ok: false, error: "target is required" }));
+            return;
+          }
+          const created = await handlers.addTarget(rawTarget);
+          res.writeHead(201, { "Content-Type": "application/json" });
+          res.end(JSON.stringify({ ok: true, target: created }));
+        } catch (err) {
+          const msg = err instanceof Error ? err.message : String(err);
+          res.writeHead(400, { "Content-Type": "application/json" });
+          res.end(JSON.stringify({ ok: false, error: msg }));
+        }
+        return;
+      }
+
+      if (req.method === "DELETE" && urlPath.startsWith("/api/targets/") && handlers.removeTarget) {
+        const identifier = decodeURIComponent(urlPath.slice("/api/targets/".length)).trim();
+        if (!identifier) {
+          res.writeHead(400, { "Content-Type": "application/json" });
+          res.end(JSON.stringify({ ok: false, error: "Target identifier is required" }));
+          return;
+        }
+        const removed = await handlers.removeTarget(identifier);
+        res.writeHead(removed ? 200 : 404, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ ok: removed, ...(removed ? {} : { error: "Target not found" }) }));
         return;
       }
 

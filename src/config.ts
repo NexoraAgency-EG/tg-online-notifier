@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import dotenv from "dotenv";
+import { Locale, parseLocale } from "./i18n";
 import { LogLevel, normalizeLogLevel } from "./logger";
 import {
   parseDailyTime,
@@ -20,8 +21,11 @@ export interface AppConfig {
   webhookUrl?: string;
   notifyOffline: boolean;
   notifyOnStartup: boolean;
+  notifyOncePerDay: boolean;
+  mutualOnlineAlert: boolean;
   cooldownSeconds: number;
   timezone: string;
+  locale: Locale;
   quietHours: QuietHoursWindow | null;
   quietHoursMode: QuietHoursMode;
   enableDailySummary: boolean;
@@ -196,6 +200,8 @@ export function loadConfig(options: LoadConfigOptions = {}): AppConfig {
 
   const notifyOffline = parseBool(process.env.NOTIFY_OFFLINE, false);
   const notifyOnStartup = parseBool(process.env.NOTIFY_ON_STARTUP, true);
+  const notifyOncePerDay = parseBool(process.env.NOTIFY_ONCE_PER_DAY, false);
+  const mutualOnlineAlert = parseBool(process.env.MUTUAL_ONLINE_ALERT, false);
 
   const rawCooldown = (process.env.COOLDOWN_SECONDS ?? "60").trim();
   const cooldownSeconds = Number(rawCooldown);
@@ -204,6 +210,7 @@ export function loadConfig(options: LoadConfigOptions = {}): AppConfig {
   }
 
   const timezone = validateTimezone(process.env.TIMEZONE);
+  const locale = parseLocale(process.env.LOCALE);
   const quietHours = parseQuietHours(process.env.QUIET_HOURS);
   const quietHoursMode = parseQuietHoursMode(process.env.QUIET_HOURS_MODE);
   const enableDailySummary = parseBool(process.env.ENABLE_DAILY_SUMMARY, false);
@@ -233,8 +240,11 @@ export function loadConfig(options: LoadConfigOptions = {}): AppConfig {
     webhookUrl,
     notifyOffline,
     notifyOnStartup,
+    notifyOncePerDay,
+    mutualOnlineAlert,
     cooldownSeconds,
     timezone,
+    locale,
     quietHours,
     quietHoursMode,
     enableDailySummary,

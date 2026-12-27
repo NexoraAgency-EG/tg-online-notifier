@@ -22,8 +22,15 @@ export {
 export type { Notifier, NotifyOptions } from "./notifier";
 export { StatusTracker, escapeHtml, formatDuration, formatUserLabelHtml } from "./tracker";
 export type { StatusTrackerOptions, StatusTransition, TrackedUser } from "./tracker";
+export { getMessages, parseLocale } from "./i18n";
+export type { Locale, Messages } from "./i18n";
 export { PresenceHistoryStore } from "./history";
-export type { DailyUserStats } from "./history";
+export type {
+  ActivityInterval,
+  DailyUserStats,
+  RecentActivityEvent,
+  TimelineSegment,
+} from "./history";
 export {
   parseQuietHours,
   parseQuietHoursMode,

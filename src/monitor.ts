@@ -7,6 +7,7 @@ import { BotCommandLoopHandle, startBotCommandLoop } from "./botCommands";
 import { AppConfig, formatTimestampInTimezone, updateEnvTargetUsers } from "./config";
 import { DashboardTargetRow, startHealthServer } from "./healthServer";
 import { PresenceHistoryStore } from "./history";
+import { getMessages } from "./i18n";
 import { Logger } from "./logger";
 import {
   BotApiNotifier,
@@ -27,11 +28,12 @@ function mapTeleprotoLogLevel(level: AppConfig["logLevel"]): TeleprotoLogLevel {
 }
 
 /**
- * Starts the event-driven Teleproto client, health endpoint, bot command listener,
+ * Starts the event-driven Teleproto client, health/dashboard server, bot command listener,
  * and optional daily summary scheduler.
  */
 export async function runMonitor(config: AppConfig): Promise<void> {
   const logger = new Logger(config.logLevel, "monitor");
+  const msgs = getMessages(config.locale);
 
   const client = new TelegramClient(
     new StringSession(config.sessionString),
@@ -54,17 +56,56 @@ export async function runMonitor(config: AppConfig): Promise<void> {
   const tracker = new StatusTracker({
     cooldownSeconds: config.cooldownSeconds,
     notifyOffline: config.notifyOffline,
+    notifyOncePerDay: config.notifyOncePerDay,
+    mutualOnlineAlert: config.mutualOnlineAlert,
     timezone: config.timezone,
+    locale: config.locale,
   });
 
   const history = new PresenceHistoryStore(
     config.enableDailySummary || config.enableBotCommands || config.enableDashboard
       ? config.historyFile
       : null,
-    config.timezone
+    config.timezone,
+    config.locale
   );
 
   let activeNotifier: Notifier | undefined;
+
+  const resolveAndRegister = async (
+    rawTarget: string
+  ): Promise<{ tracked: TrackedUser; statusLabel: string; initialOnline: boolean | null }> => {
+    const entity = await client.getEntity(resolveEntityIdentifier(rawTarget));
+    if (!(entity instanceof Api.User)) {
+      throw new Error(`Resolved entity is not a User (${entity.className})`);
+    }
+    const tracked: TrackedUser = {
+      userId: entity.id.toString(),
+      displayName: buildUserDisplayName(entity),
+      username: entity.username,
+      sourceIdentifier: rawTarget,
+    };
+    const { initialOnline, statusLabel } = extractUserStatus(entity);
+    tracker.registerUser(tracked, initialOnline);
+    return { tracked, statusLabel, initialOnline };
+  };
+
+  const buildTargetRow = (user: TrackedUser, isOnline: boolean | null, now: Date): DashboardTargetRow => {
+    const statsMap = history.getTodayStatsMap(now);
+    const st = statsMap.get(user.userId);
+    return {
+      userId: user.userId,
+      displayName: user.displayName,
+      username: user.username,
+      status: isOnline === true ? "online" : isOnline === false ? "offline" : "hidden",
+      sessionsToday: st?.sessionsCount ?? 0,
+      totalOnlineFormatted: formatDuration(st?.totalOnlineSeconds ?? 0),
+      lastSeenFormatted: st?.lastSeenAt
+        ? formatTimestampInTimezone(new Date(st.lastSeenAt), config.timezone)
+        : undefined,
+      timelineSegments: st?.timelineSegments ?? [],
+    };
+  };
 
   if (config.enableHealthServer) {
     healthServer = startHealthServer(
@@ -73,30 +114,17 @@ export async function runMonitor(config: AppConfig): Promise<void> {
       {
         getSnapshot: () => {
           const now = new Date();
-          const statsMap = history.getTodayStatsMap(now);
-          const targets: DashboardTargetRow[] = tracker.listUsers().map(({ user, isOnline }) => {
-            const st = statsMap.get(user.userId);
-            return {
-              userId: user.userId,
-              displayName: user.displayName,
-              username: user.username,
-              status: isOnline === true ? "online" : isOnline === false ? "offline" : "hidden",
-              sessionsToday: st?.sessionsCount ?? 0,
-              totalOnlineFormatted: formatDuration(st?.totalOnlineSeconds ?? 0),
-              lastSeenFormatted: st?.lastSeenAt
-                ? formatTimestampInTimezone(new Date(st.lastSeenAt), config.timezone)
-                : undefined,
-            };
-          });
-
+          const targets = tracker.listUsers().map(({ user, isOnline }) => buildTargetRow(user, isOnline, now));
           return {
             connected: isConnected,
             paused: isPaused,
             trackedTargets: tracker.trackedCount,
             onlineTargets: tracker.onlineCount,
             timezone: config.timezone,
+            locale: config.locale,
             quietHours: config.quietHours?.raw ?? null,
             targets,
+            recentEvents: history.getRecentEvents(20),
           };
         },
         setPaused: (paused: boolean) => {
@@ -114,6 +142,24 @@ export async function runMonitor(config: AppConfig): Promise<void> {
           });
         },
         exportCsv: () => history.exportCsv(new Date()),
+        addTarget: async (rawTarget: string) => {
+          if (!isConnected) {
+            throw new Error("Telegram client is not connected yet");
+          }
+          const { tracked, initialOnline } = await resolveAndRegister(rawTarget);
+          updateEnvTargetUsers(config.envFilePath, tracker.getSourceIdentifiers());
+          logger.info(`Added target via dashboard: ${tracked.displayName} (${tracked.userId})`);
+          return buildTargetRow(tracked, initialOnline, new Date());
+        },
+        removeTarget: async (identifier: string) => {
+          const removed = tracker.unregisterUser(identifier);
+          if (!removed) {
+            return false;
+          }
+          updateEnvTargetUsers(config.envFilePath, tracker.getSourceIdentifiers());
+          logger.info(`Removed target via dashboard: ${removed.displayName} (${removed.userId})`);
+          return true;
+        },
       },
       logger,
       {
@@ -176,24 +222,6 @@ export async function runMonitor(config: AppConfig): Promise<void> {
   const notifier = new CompositeNotifier(primaryNotifier, webhookNotifier, logger);
   activeNotifier = notifier;
 
-  const resolveAndRegister = async (
-    rawTarget: string
-  ): Promise<{ tracked: TrackedUser; statusLabel: string; initialOnline: boolean | null }> => {
-    const entity = await client.getEntity(resolveEntityIdentifier(rawTarget));
-    if (!(entity instanceof Api.User)) {
-      throw new Error(`Resolved entity is not a User (${entity.className})`);
-    }
-    const tracked: TrackedUser = {
-      userId: entity.id.toString(),
-      displayName: buildUserDisplayName(entity),
-      username: entity.username,
-      sourceIdentifier: rawTarget,
-    };
-    const { initialOnline, statusLabel } = extractUserStatus(entity);
-    tracker.registerUser(tracked, initialOnline);
-    return { tracked, statusLabel, initialOnline };
-  };
-
   const startupLines: string[] = [];
 
   for (const rawTarget of config.targetUsers) {
@@ -251,7 +279,7 @@ export async function runMonitor(config: AppConfig): Promise<void> {
       history.recordOffline(transition.user, transition.timestamp);
     }
 
-    if (!transition.shouldNotify || isPaused) {
+    if (isPaused) {
       return;
     }
 
@@ -261,21 +289,37 @@ export async function runMonitor(config: AppConfig): Promise<void> {
       return;
     }
 
-    logger.info(
-      `Presence transition for ${transition.user.displayName} (id=${userId}): online=${isOnline}`
-    );
+    const silent = inQuietHours && config.quietHoursMode === "silent";
 
-    try {
-      await notifier.send(transition.message, {
-        silent: inQuietHours && config.quietHoursMode === "silent",
-        eventType: transition.isOnline ? "online" : "offline",
-        user: transition.user,
-        durationSeconds: transition.durationSeconds,
-        timestamp: transition.timestamp.toISOString(),
-      });
-    } catch (err) {
-      const errMsg = err instanceof Error ? err.message : String(err);
-      logger.error(`Failed to send notification: ${errMsg}`);
+    if (transition.shouldNotify) {
+      logger.info(
+        `Presence transition for ${transition.user.displayName} (id=${userId}): online=${isOnline}`
+      );
+      try {
+        await notifier.send(transition.message, {
+          silent,
+          eventType: transition.isOnline ? "online" : "offline",
+          user: transition.user,
+          durationSeconds: transition.durationSeconds,
+          timestamp: transition.timestamp.toISOString(),
+        });
+      } catch (err) {
+        const errMsg = err instanceof Error ? err.message : String(err);
+        logger.error(`Failed to send notification: ${errMsg}`);
+      }
+    }
+
+    if (transition.mutualOnlineMessage) {
+      try {
+        await notifier.send(transition.mutualOnlineMessage, {
+          silent,
+          eventType: "online",
+          timestamp: transition.timestamp.toISOString(),
+        });
+      } catch (err) {
+        const errMsg = err instanceof Error ? err.message : String(err);
+        logger.error(`Failed to send mutual-online alert: ${errMsg}`);
+      }
     }
   }, new UserUpdate({}));
 
@@ -341,7 +385,7 @@ export async function runMonitor(config: AppConfig): Promise<void> {
   }
 
   if (config.notifyOnStartup) {
-    const startupMsg = `🚀 <b>Telegram Online Notifier started</b>\n${startupLines.join("\n")}`;
+    const startupMsg = `${msgs.startupHeader}\n${startupLines.join("\n")}`;
     try {
       await notifier.send(startupMsg, {
         eventType: "startup",
@@ -355,7 +399,6 @@ export async function runMonitor(config: AppConfig): Promise<void> {
 
   logger.info(`Listening for presence updates on ${tracker.trackedCount} target(s)...`);
 
-  // Keep process alive while Teleproto handles updates and auto-reconnects.
   await new Promise<void>(() => {
     // Resolved via SIGINT/SIGTERM shutdown handler.
   });

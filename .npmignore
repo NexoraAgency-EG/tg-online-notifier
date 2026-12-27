@@ -1,6 +1,8 @@
 src/
 tests/
 dist-tests/
+release/
+scripts/
 deploy/
 .github/
 .env.example

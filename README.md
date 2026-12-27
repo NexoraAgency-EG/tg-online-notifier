@@ -43,7 +43,8 @@ An open-source, lightweight, **event-driven** Node.js & TypeScript service that 
   - Optional secondary **Webhook** delivery (`WEBHOOK_URL`) with auto-formatting for Discord, Slack, and generic JSON (n8n / Zapier).
 - **Interactive Bot Commands:** Manage targets dynamically right from Telegram (`/list`, `/add`, `/remove`, `/pause`, `/resume`, `/summary`) when `BOT_TOKEN` is configured.
 - **Quiet Hours & Daily Summary:** Silence or mute alerts overnight (`QUIET_HOURS`) and receive an automated end-of-day presence summary (`ENABLE_DAILY_SUMMARY`).
-- **Built-in Web Dashboard & CSV Export:** Live status UI at `http://localhost:3000/` (with optional `DASHBOARD_TOKEN` protection), Pause/Resume controls, and CSV history export (`GET /api/export.csv` or `npm run export-csv`).
+- **Built-in Web Dashboard & CSV Export:** Live status UI at `http://localhost:3000/` (with optional `DASHBOARD_TOKEN` protection), 24h activity timeline bars, live Recent Activity feed, Add/Remove target controls, Pause/Resume, and CSV history export (`GET /api/export.csv` or `npm run export-csv`).
+- **Multi-Language & Smart Alert Rules:** English & Arabic notification templates (`LOCALE=en|ar`), once-per-day mode (`NOTIFY_ONCE_PER_DAY=true`), and mutual-online overlap alerts (`MUTUAL_ONLINE_ALERT=true`).
 - **Optional Offline Alerts + Duration:** Enable `NOTIFY_OFFLINE=true` to see when a tracked user goes offline and how long they stayed online.
 - **Multi-Target Tracking:** Monitor one or multiple users via `@username`, phone number, or numeric Telegram ID.
 - **Interactive Setup & Diagnostics:** `init` wizard to generate `.env` + `TG_SESSION_STRING`, and `doctor` to verify connectivity and target visibility before running.
@@ -185,17 +186,14 @@ tg-online-notifier start
 
 Because shared Node.js hosting runs applications through a web application server (like Phusion Passenger) and requires a startup `.js` file plus an open HTTP port, this repository includes **`app.js`** and a built-in **`/health`** server.
 
-1. **Build locally first** (shared hosts often restrict build memory):
+1. **Build the upload zip locally** (shared hosts often restrict build memory):
    ```bash
    npm install
-   npm run build
    npm run generate-session
+   npm run bundle:hosting
    ```
-2. **Upload files** to your hosting app directory (e.g., via Git or File Manager):
-   - `dist/`
-   - `app.js`
-   - `package.json` and `package-lock.json`
-   - `.env` (with `TG_API_ID`, `TG_API_HASH`, `TG_SESSION_STRING`, `TARGET_USERS`, `ENABLE_HEALTH_SERVER=true`, and your `BOT_TOKEN` / `NOTIFY_CHAT_ID`)
+   This creates `release/tg-online-notifier-hosting.zip` containing `dist/`, `app.js`, `package.json`, `package-lock.json`, and `.env.example`.
+2. **Upload & extract** the zip to your hosting app directory (and create your `.env` with `TG_API_ID`, `TG_API_HASH`, `TG_SESSION_STRING`, `TARGET_USERS`, `DASHBOARD_TOKEN`, etc.).
 3. **Configure in your Hosting Panel (Setup Node.js App):**
    - **Node.js version:** `20.x` or `22.x`
    - **Application mode:** `Production`
@@ -276,7 +274,10 @@ sudo journalctl -u tg-online-notifier -f
 | `WEBHOOK_URL` | No | Empty | Secondary webhook URL (Discord, Slack, n8n, or generic JSON POST) |
 | `NOTIFY_OFFLINE` | No | `false` | Send an offline alert with online duration when target goes offline |
 | `NOTIFY_ON_STARTUP` | No | `true` | Send startup summary message when connected |
+| `NOTIFY_ONCE_PER_DAY` | No | `false` | Alert only once per local calendar day per user |
+| `MUTUAL_ONLINE_ALERT` | No | `false` | Alert when 2 or more tracked users are online simultaneously |
 | `COOLDOWN_SECONDS` | No | `60` | Minimum seconds between repeated online alerts for the same user |
+| `LOCALE` | No | `en` | Notification language (`en` or `ar`) |
 | `TIMEZONE` | No | `UTC` | IANA timezone (`Africa/Cairo`) or offset (`UTC+2`) |
 | `QUIET_HOURS` | No | Empty | Quiet hours window in `HH:MM-HH:MM` (e.g. `01:00-08:00`) |
 | `QUIET_HOURS_MODE` | No | `silent` | `silent` (no notification sound) or `mute` (suppress alerts) |
@@ -324,9 +325,10 @@ Only messages coming from `NOTIFY_CHAT_ID` are accepted:
 npm run typecheck   # Strict TypeScript check
 npm test            # Builds project and runs Node built-in test suite
 npm run build       # Compiles TypeScript into dist/
-npm run doctor      # Validates .env, Telegram session, and target visibility
-npm run export-csv  # Exports local presence history CSV to stdout
-npm run dev         # Watch mode compilation
+npm run doctor         # Validates .env, Telegram session, and target visibility
+npm run export-csv     # Exports local presence history CSV to stdout
+npm run bundle:hosting # Packages release/tg-online-notifier-hosting.zip for shared hosting
+npm run dev            # Watch mode compilation
 ```
 
 ### Project Structure
@@ -334,11 +336,13 @@ npm run dev         # Watch mode compilation
 ```text
 ├── src/
 │   ├── botCommands.ts      # Interactive Bot API command handler
-│   ├── cli.ts              # CLI commands: start, init, doctor, session
+│   ├── cli.ts              # CLI commands: start, init, doctor, session, export-csv
 │   ├── config.ts           # .env loading & validation
+│   ├── dashboardHtml.ts    # Self-contained Web Dashboard HTML/JS UI
 │   ├── doctor.ts           # Pre-flight connection & privacy diagnostics
-│   ├── healthServer.ts     # Lightweight HTTP /health endpoint
-│   ├── history.ts          # Local JSON presence history & daily summary
+│   ├── healthServer.ts     # HTTP /health, /api/* & Dashboard server
+│   ├── history.ts          # Local JSON history, 24h intervals & CSV export
+│   ├── i18n.ts             # English & Arabic notification templates
 │   ├── index.ts            # Public library exports
 │   ├── logger.ts           # Structured console logger
 │   ├── monitor.ts          # Teleproto event-driven presence listener

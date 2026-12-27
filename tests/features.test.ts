@@ -88,6 +88,7 @@ describe("Web Dashboard & HealthServer", () => {
           trackedTargets: 1,
           onlineTargets: 1,
           timezone: "UTC",
+          locale: "en",
           quietHours: null,
           targets: [
             {
@@ -97,8 +98,10 @@ describe("Web Dashboard & HealthServer", () => {
               status: "online",
               sessionsToday: 2,
               totalOnlineFormatted: "10m",
+              timelineSegments: [],
             },
           ],
+          recentEvents: [],
         }),
         setPaused: (v) => {
           paused = v;
