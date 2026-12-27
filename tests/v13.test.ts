@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
+import { renderDashboardHtml } from "../src/dashboardHtml";
 import { startHealthServer } from "../src/healthServer";
 import { PresenceHistoryStore } from "../src/history";
 import { parseLocale } from "../src/i18n";
@@ -167,5 +168,12 @@ describe("v1.3.0 i18n, once-per-day, and mutual-online", () => {
     } finally {
       await new Promise<void>((resolve) => server.close(() => resolve()));
     }
+  });
+
+  it("renders bilingual EN/AR and RTL controls in Dashboard HTML", () => {
+    const html = renderDashboardHtml(false);
+    assert.match(html, /toggleLang\(\)/);
+    assert.match(html, /المستخدمون المتابعون/);
+    assert.match(html, /document\.documentElement\.dir = lang === "ar" \? "rtl" : "ltr"/);
   });
 });

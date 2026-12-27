@@ -43,12 +43,18 @@ An open-source, lightweight, **event-driven** Node.js & TypeScript service that 
   - Optional secondary **Webhook** delivery (`WEBHOOK_URL`) with auto-formatting for Discord, Slack, and generic JSON (n8n / Zapier).
 - **Interactive Bot Commands:** Manage targets dynamically right from Telegram (`/list`, `/add`, `/remove`, `/pause`, `/resume`, `/summary`) when `BOT_TOKEN` is configured.
 - **Quiet Hours & Daily Summary:** Silence or mute alerts overnight (`QUIET_HOURS`) and receive an automated end-of-day presence summary (`ENABLE_DAILY_SUMMARY`).
-- **Built-in Web Dashboard & CSV Export:** Live status UI at `http://localhost:3000/` (with optional `DASHBOARD_TOKEN` protection), 24h activity timeline bars, live Recent Activity feed, Add/Remove target controls, Pause/Resume, and CSV history export (`GET /api/export.csv` or `npm run export-csv`).
+- **Built-in Web Dashboard & CSV Export:** Live status UI at `http://localhost:3000/` with **EN / العربية (RTL)** toggle, optional `DASHBOARD_TOKEN` protection, 24h activity timeline bars, live Recent Activity feed, Add/Remove target controls, Pause/Resume, and CSV history export (`GET /api/export.csv` or `npm run export-csv`).
 - **Multi-Language & Smart Alert Rules:** English & Arabic notification templates (`LOCALE=en|ar`), once-per-day mode (`NOTIFY_ONCE_PER_DAY=true`), and mutual-online overlap alerts (`MUTUAL_ONLINE_ALERT=true`).
 - **Optional Offline Alerts + Duration:** Enable `NOTIFY_OFFLINE=true` to see when a tracked user goes offline and how long they stayed online.
 - **Multi-Target Tracking:** Monitor one or multiple users via `@username`, phone number, or numeric Telegram ID.
 - **Interactive Setup & Diagnostics:** `init` wizard to generate `.env` + `TG_SESSION_STRING`, and `doctor` to verify connectivity and target visibility before running.
 - **Shared Hosting & Cloud Ready:** Includes `app.js` startup file and `/health` + Web Dashboard HTTP server for Phusion Passenger / Node.js hosting panels, plus pre-built GHCR Docker images, `docker-compose.yml`, PM2, and `systemd` configs.
+
+---
+
+## Dashboard Preview
+
+![tg-online-notifier Web Dashboard](docs/dashboard-preview.png)
 
 ---
 

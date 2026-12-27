@@ -1,9 +1,9 @@
 /**
- * Self-contained responsive Web Dashboard HTML (zero external CDN dependencies).
+ * Self-contained responsive Web Dashboard HTML with EN/AR & RTL support (zero external CDN dependencies).
  */
 export function renderDashboardHtml(requiresToken: boolean): string {
   return `<!DOCTYPE html>
-<html lang="en">
+<html lang="en" dir="ltr">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -23,13 +23,13 @@ export function renderDashboardHtml(requiresToken: boolean): string {
     * { box-sizing: border-box; }
     body {
       margin: 0;
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Tahoma, Roboto, sans-serif;
       background: var(--bg);
       color: var(--text);
       line-height: 1.5;
     }
     .wrap {
-      max-width: 1060px;
+      max-width: 1080px;
       margin: 0 auto;
       padding: 24px 16px 48px;
     }
@@ -92,7 +92,7 @@ export function renderDashboardHtml(requiresToken: boolean): string {
       margin-bottom: 16px;
     }
     .metric-label { color: var(--muted); font-size: 0.8rem; }
-    .metric-val { font-size: 1.45rem; font-weight: 700; margin-top: 4px; }
+    .metric-val { font-size: 1.4rem; font-weight: 700; margin-top: 4px; }
     .toolbar {
       display: flex;
       flex-wrap: wrap;
@@ -118,7 +118,7 @@ export function renderDashboardHtml(requiresToken: boolean): string {
       border-collapse: collapse;
     }
     th, td {
-      text-align: left;
+      text-align: start;
       padding: 12px 10px;
       border-bottom: 1px solid var(--border);
       font-size: 0.9rem;
@@ -161,6 +161,7 @@ export function renderDashboardHtml(requiresToken: boolean): string {
       font-size: 0.68rem;
       color: var(--muted);
       margin-top: 2px;
+      direction: ltr;
     }
     .events-list {
       list-style: none;
@@ -204,7 +205,7 @@ export function renderDashboardHtml(requiresToken: boolean): string {
     .toast {
       position: fixed;
       bottom: 20px;
-      right: 20px;
+      inset-inline-end: 20px;
       background: #1e293b;
       border: 1px solid var(--accent);
       padding: 10px 14px;
@@ -219,10 +220,10 @@ export function renderDashboardHtml(requiresToken: boolean): string {
 <body>
   <div id="authView" class="wrap auth-box" style="display:none;">
     <div class="card">
-      <h2 style="margin-top:0;">🔐 Dashboard Access</h2>
-      <p class="sub">Enter your <code>DASHBOARD_TOKEN</code> to continue.</p>
+      <h2 id="authTitle" style="margin-top:0;">🔐 Dashboard Access</h2>
+      <p id="authDesc" class="sub">Enter your <code>DASHBOARD_TOKEN</code> to continue.</p>
       <input id="tokenInput" type="password" placeholder="DASHBOARD_TOKEN" />
-      <button class="primary" style="width:100%;justify-content:center;" onclick="saveToken()">Unlock Dashboard</button>
+      <button id="unlockBtn" class="primary" style="width:100%;justify-content:center;" onclick="saveToken()">Unlock Dashboard</button>
       <p id="authErr" class="sub" style="color:#f87171;margin-bottom:0;"></p>
     </div>
   </div>
@@ -230,58 +231,57 @@ export function renderDashboardHtml(requiresToken: boolean): string {
   <div id="mainView" class="wrap" style="display:none;">
     <header>
       <div>
-        <h1>📡 tg-online-notifier</h1>
+        <h1 id="appTitle">📡 tg-online-notifier</h1>
         <div class="sub" id="subtitle">Loading status...</div>
       </div>
       <div class="actions">
+        <button id="langBtn" onclick="toggleLang()">🌐 العربية</button>
         <button id="pauseBtn" onclick="togglePause()">⏸ Pause</button>
-        <button onclick="sendSummary()">📊 Send Summary</button>
-        <button onclick="exportCsv()">⬇ Export CSV</button>
-        <button class="primary" onclick="refresh()">↻ Refresh</button>
+        <button id="summaryBtn" onclick="sendSummary()">📊 Send Summary</button>
+        <button id="csvBtn" onclick="exportCsv()">⬇ Export CSV</button>
+        <button id="refreshBtn" class="primary" onclick="refresh()">↻ Refresh</button>
       </div>
     </header>
 
-    <div id="publicHint" class="banner">
-      💡 Tip: Set <code>DASHBOARD_TOKEN</code> in <code>.env</code> before exposing this dashboard publicly.
-    </div>
+    <div id="publicHint" class="banner"></div>
 
     <div class="grid">
       <div class="card" style="margin-bottom:0;">
-        <div class="metric-label">Telegram Connection</div>
+        <div id="lblConn" class="metric-label">Telegram Connection</div>
         <div class="metric-val" id="mConn">—</div>
       </div>
       <div class="card" style="margin-bottom:0;">
-        <div class="metric-label">Tracked Targets</div>
+        <div id="lblTargets" class="metric-label">Tracked Targets</div>
         <div class="metric-val" id="mTargets">0</div>
       </div>
       <div class="card" style="margin-bottom:0;">
-        <div class="metric-label">Currently Online</div>
+        <div id="lblOnline" class="metric-label">Currently Online</div>
         <div class="metric-val" id="mOnline">0</div>
       </div>
       <div class="card" style="margin-bottom:0;">
-        <div class="metric-label">Uptime</div>
+        <div id="lblUptime" class="metric-label">Uptime</div>
         <div class="metric-val" id="mUptime">0s</div>
       </div>
     </div>
 
     <div class="card">
       <div class="toolbar">
-        <h3 style="margin:0;font-size:1rem;">Tracked Users (Today)</h3>
+        <h3 id="lblTableTitle" style="margin:0;font-size:1rem;">Tracked Users (Today)</h3>
         <form class="add-form" onsubmit="addTarget(event)">
           <input id="newTargetInput" type="text" placeholder="@username, +phone, or ID" />
-          <button type="submit" class="primary">+ Add Target</button>
+          <button id="addBtn" type="submit" class="primary">+ Add Target</button>
         </form>
       </div>
       <div style="overflow-x:auto;">
         <table>
           <thead>
             <tr>
-              <th>User</th>
-              <th>Status</th>
-              <th>24h Activity</th>
-              <th>Sessions</th>
-              <th>Online Time</th>
-              <th>Last Activity</th>
+              <th id="thUser">User</th>
+              <th id="thStatus">Status</th>
+              <th id="thTimeline">24h Activity</th>
+              <th id="thSessions">Sessions</th>
+              <th id="thOnlineTime">Online Time</th>
+              <th id="thLastActivity">Last Activity</th>
               <th></th>
             </tr>
           </thead>
@@ -293,7 +293,7 @@ export function renderDashboardHtml(requiresToken: boolean): string {
     </div>
 
     <div class="card">
-      <h3 style="margin:0 0 10px;font-size:1rem;">Recent Activity</h3>
+      <h3 id="lblRecent" style="margin:0 0 10px;font-size:1rem;">Recent Activity</h3>
       <ul id="eventsList" class="events-list">
         <li class="empty">No events recorded yet.</li>
       </ul>
@@ -305,6 +305,146 @@ export function renderDashboardHtml(requiresToken: boolean): string {
   <script>
     const REQUIRES_TOKEN = ${requiresToken ? "true" : "false"};
     let currentPaused = false;
+    let lastData = null;
+
+    const I18N = {
+      en: {
+        authTitle: "🔐 Dashboard Access",
+        authDesc: "Enter your <code>DASHBOARD_TOKEN</code> to continue.",
+        unlockBtn: "Unlock Dashboard",
+        invalidToken: "Invalid token.",
+        langBtn: "🌐 العربية",
+        pause: "⏸ Pause",
+        resume: "▶ Resume",
+        sendSummary: "📊 Send Summary",
+        exportCsv: "⬇ Export CSV",
+        refresh: "↻ Refresh",
+        publicHint: "💡 Tip: Set <code>DASHBOARD_TOKEN</code> in <code>.env</code> before exposing this dashboard publicly.",
+        lblConn: "Telegram Connection",
+        connected: "🟢 Connected",
+        disconnected: "🔴 Disconnected",
+        lblTargets: "Tracked Targets",
+        lblOnline: "Currently Online",
+        lblUptime: "Uptime",
+        lblTableTitle: "Tracked Users (Today)",
+        addPlaceholder: "@username, +phone, or ID",
+        addBtn: "+ Add Target",
+        thUser: "User",
+        thStatus: "Status",
+        thTimeline: "24h Activity",
+        thSessions: "Sessions",
+        thOnlineTime: "Online Time",
+        thLastActivity: "Last Activity",
+        noTargets: "No targets configured.",
+        online: "🟢 Online",
+        offline: "⚪ Offline",
+        hidden: "⚠️ Hidden",
+        lblRecent: "Recent Activity",
+        noEvents: "No events recorded yet.",
+        cameOnline: "came online",
+        wentOffline: "went offline",
+        pausedToast: "Alerts paused",
+        resumedToast: "Alerts resumed",
+        summarySent: "Daily summary sent!",
+        summaryFail: "Failed to send summary",
+        addedToast: "Added ",
+        removedToast: "Target removed",
+        removeFail: "Failed to remove target",
+        tzLabel: "Timezone",
+        localeLabel: "Locale",
+        quietLabel: "Quiet Hours",
+        pausedTag: "⏸ PAUSED",
+      },
+      ar: {
+        authTitle: "🔐 الدخول إلى لوحة التحكم",
+        authDesc: "أدخل رمز الحماية <code>DASHBOARD_TOKEN</code> للمتابعة.",
+        unlockBtn: "فتح لوحة التحكم",
+        invalidToken: "الرمز غير صحيح.",
+        langBtn: "🌐 English",
+        pause: "⏸ إيقاف مؤقت",
+        resume: "▶ استئناف",
+        sendSummary: "📊 إرسال الملخص",
+        exportCsv: "⬇ تصدير CSV",
+        refresh: "↻ تحديث",
+        publicHint: "💡 نصيحة: أضف <code>DASHBOARD_TOKEN</code> في ملف <code>.env</code> قبل نشر اللوحة أونلاين.",
+        lblConn: "اتصال تليجرام",
+        connected: "🟢 متصل",
+        disconnected: "🔴 غير متصل",
+        lblTargets: "الحسابات المتابعة",
+        lblOnline: "متصلون الآن",
+        lblUptime: "مدة التشغيل",
+        lblTableTitle: "المستخدمون المتابعون (اليوم)",
+        addPlaceholder: "@username أو رقم هاتف أو ID",
+        addBtn: "+ إضافة مستخدم",
+        thUser: "المستخدم",
+        thStatus: "الحالة",
+        thTimeline: "نشاط 24 ساعة",
+        thSessions: "الجلسات",
+        thOnlineTime: "مدة التواجد",
+        thLastActivity: "آخر نشاط",
+        noTargets: "لا يوجد مستخدمون مضافون حالياً.",
+        online: "🟢 أونلاين",
+        offline: "⚪ أوفلاين",
+        hidden: "⚠️ مخفي",
+        lblRecent: "النشاط الأخير",
+        noEvents: "لا توجد أحداث مسجلة بعد.",
+        cameOnline: "أصبح متصلاً",
+        wentOffline: "أصبح غير متصل",
+        pausedToast: "تم إيقاف التنبيهات مؤقتاً",
+        resumedToast: "تم استئناف التنبيهات",
+        summarySent: "تم إرسال الملخص اليومي!",
+        summaryFail: "فشل إرسال الملخص",
+        addedToast: "تمت إضافة ",
+        removedToast: "تم حذف المستخدم",
+        removeFail: "تعذّر حذف المستخدم",
+        tzLabel: "التوقيت",
+        localeLabel: "اللغة",
+        quietLabel: "ساعات الهدوء",
+        pausedTag: "⏸ متوقف مؤقتاً",
+      },
+    };
+
+    function getUiLang(serverLocale) {
+      const saved = localStorage.getItem("tg_ui_lang");
+      if (saved === "ar" || saved === "en") return saved;
+      return serverLocale === "ar" ? "ar" : "en";
+    }
+
+    function applyLangChrome(lang) {
+      const t = I18N[lang];
+      document.documentElement.lang = lang;
+      document.documentElement.dir = lang === "ar" ? "rtl" : "ltr";
+      document.getElementById("authTitle").textContent = t.authTitle;
+      document.getElementById("authDesc").innerHTML = t.authDesc;
+      document.getElementById("unlockBtn").textContent = t.unlockBtn;
+      document.getElementById("langBtn").textContent = t.langBtn;
+      document.getElementById("summaryBtn").textContent = t.sendSummary;
+      document.getElementById("csvBtn").textContent = t.exportCsv;
+      document.getElementById("refreshBtn").textContent = t.refresh;
+      document.getElementById("publicHint").innerHTML = t.publicHint;
+      document.getElementById("lblConn").textContent = t.lblConn;
+      document.getElementById("lblTargets").textContent = t.lblTargets;
+      document.getElementById("lblOnline").textContent = t.lblOnline;
+      document.getElementById("lblUptime").textContent = t.lblUptime;
+      document.getElementById("lblTableTitle").textContent = t.lblTableTitle;
+      document.getElementById("newTargetInput").placeholder = t.addPlaceholder;
+      document.getElementById("addBtn").textContent = t.addBtn;
+      document.getElementById("thUser").textContent = t.thUser;
+      document.getElementById("thStatus").textContent = t.thStatus;
+      document.getElementById("thTimeline").textContent = t.thTimeline;
+      document.getElementById("thSessions").textContent = t.thSessions;
+      document.getElementById("thOnlineTime").textContent = t.thOnlineTime;
+      document.getElementById("thLastActivity").textContent = t.thLastActivity;
+      document.getElementById("lblRecent").textContent = t.lblRecent;
+    }
+
+    function toggleLang() {
+      const current = getUiLang(lastData?.locale);
+      const next = current === "ar" ? "en" : "ar";
+      localStorage.setItem("tg_ui_lang", next);
+      applyLangChrome(next);
+      if (lastData) renderData(lastData);
+    }
 
     function getToken() {
       const urlToken = new URLSearchParams(location.search).get("token");
@@ -357,7 +497,8 @@ export function renderDashboardHtml(requiresToken: boolean): string {
       try {
         await refresh();
       } catch {
-        document.getElementById("authErr").textContent = "Invalid token.";
+        const t = I18N[getUiLang(lastData?.locale)];
+        document.getElementById("authErr").textContent = t.invalidToken;
       }
     }
 
@@ -369,11 +510,11 @@ export function renderDashboardHtml(requiresToken: boolean): string {
              "<div class='timeline-axis'><span>00:00</span><span>12:00</span><span>24:00</span></div>";
     }
 
-    async function refresh() {
-      const res = await apiFetch("/api/status");
-      const data = await res.json();
-      document.getElementById("authView").style.display = "none";
-      document.getElementById("mainView").style.display = "block";
+    function renderData(data) {
+      lastData = data;
+      const lang = getUiLang(data.locale);
+      const t = I18N[lang];
+      applyLangChrome(lang);
 
       if (!REQUIRES_TOKEN && !["localhost", "127.0.0.1"].includes(location.hostname)) {
         document.getElementById("publicHint").style.display = "block";
@@ -381,35 +522,35 @@ export function renderDashboardHtml(requiresToken: boolean): string {
 
       currentPaused = Boolean(data.paused);
       const pauseBtn = document.getElementById("pauseBtn");
-      pauseBtn.textContent = currentPaused ? "▶ Resume" : "⏸ Pause";
+      pauseBtn.textContent = currentPaused ? t.resume : t.pause;
       pauseBtn.className = currentPaused ? "warn" : "";
 
-      document.getElementById("mConn").textContent = data.connected ? "🟢 Connected" : "🔴 Disconnected";
+      document.getElementById("mConn").textContent = data.connected ? t.connected : t.disconnected;
       document.getElementById("mTargets").textContent = String(data.targets.length);
-      document.getElementById("mOnline").textContent = String(data.targets.filter(t => t.status === "online").length);
+      document.getElementById("mOnline").textContent = String(data.targets.filter(x => x.status === "online").length);
       document.getElementById("mUptime").textContent = formatUptime(data.uptimeSeconds || 0);
       document.getElementById("subtitle").textContent =
-        "Timezone: " + data.timezone +
-        " | Locale: " + (data.locale || "en").toUpperCase() +
-        (data.quietHours ? " | Quiet Hours: " + data.quietHours : "") +
-        (currentPaused ? " | ⏸ PAUSED" : "");
+        t.tzLabel + ": " + data.timezone +
+        " | " + t.localeLabel + ": " + (data.locale || "en").toUpperCase() +
+        (data.quietHours ? " | " + t.quietLabel + ": " + data.quietHours : "") +
+        (currentPaused ? " | " + t.pausedTag : "");
 
       const body = document.getElementById("targetsBody");
       if (!data.targets.length) {
-        body.innerHTML = '<tr><td colspan="7" class="empty">No targets configured.</td></tr>';
+        body.innerHTML = '<tr><td colspan="7" class="empty">' + escapeHtml(t.noTargets) + "</td></tr>";
       } else {
-        body.innerHTML = data.targets.map(t => {
-          const badgeClass = t.status === "online" ? "b-online" : t.status === "offline" ? "b-offline" : "b-hidden";
-          const badgeText = t.status === "online" ? "🟢 Online" : t.status === "offline" ? "⚪ Offline" : "⚠️ Hidden";
-          const handle = t.username ? "@" + escapeHtml(t.username) : "ID: " + escapeHtml(t.userId);
+        body.innerHTML = data.targets.map(item => {
+          const badgeClass = item.status === "online" ? "b-online" : item.status === "offline" ? "b-offline" : "b-hidden";
+          const badgeText = item.status === "online" ? t.online : item.status === "offline" ? t.offline : t.hidden;
+          const handle = item.username ? "@" + escapeHtml(item.username) : "ID: " + escapeHtml(item.userId);
           return "<tr>" +
-            "<td><strong>" + escapeHtml(t.displayName) + "</strong><div class='sub'>" + handle + "</div></td>" +
+            "<td><strong>" + escapeHtml(item.displayName) + "</strong><div class='sub'>" + handle + "</div></td>" +
             "<td><span class='badge " + badgeClass + "'>" + badgeText + "</span></td>" +
-            "<td>" + renderTimeline(t.timelineSegments) + "</td>" +
-            "<td>" + escapeHtml(t.sessionsToday) + "</td>" +
-            "<td><code>" + escapeHtml(t.totalOnlineFormatted) + "</code></td>" +
-            "<td class='sub'>" + escapeHtml(t.lastSeenFormatted || "—") + "</td>" +
-            "<td><button class='danger-sm' onclick='removeTarget(" + JSON.stringify(t.userId) + ")'>✕</button></td>" +
+            "<td>" + renderTimeline(item.timelineSegments) + "</td>" +
+            "<td>" + escapeHtml(item.sessionsToday) + "</td>" +
+            "<td><code>" + escapeHtml(item.totalOnlineFormatted) + "</code></td>" +
+            "<td class='sub'>" + escapeHtml(item.lastSeenFormatted || "—") + "</td>" +
+            "<td><button class='danger-sm' onclick='removeTarget(" + JSON.stringify(item.userId) + ")'>✕</button></td>" +
             "</tr>";
         }).join("");
       }
@@ -417,11 +558,13 @@ export function renderDashboardHtml(requiresToken: boolean): string {
       const eventsEl = document.getElementById("eventsList");
       const events = data.recentEvents || [];
       if (!events.length) {
-        eventsEl.innerHTML = '<li class="empty">No events recorded yet.</li>';
+        eventsEl.innerHTML = '<li class="empty">' + escapeHtml(t.noEvents) + "</li>";
       } else {
         eventsEl.innerHTML = events.map(ev => {
           const icon = ev.eventType === "online" ? "🟢" : "⚪";
-          const action = ev.eventType === "online" ? "came online" : "went offline" + (ev.durationFormatted ? " (" + escapeHtml(ev.durationFormatted) + ")" : "");
+          const action = ev.eventType === "online"
+            ? t.cameOnline
+            : t.wentOffline + (ev.durationFormatted ? " (" + escapeHtml(ev.durationFormatted) + ")" : "");
           return "<li>" +
             "<span>" + icon + " <strong>" + escapeHtml(ev.displayName) + "</strong> " + action + "</span>" +
             "<span class='sub'>" + escapeHtml(ev.formattedTime) + "</span>" +
@@ -430,8 +573,17 @@ export function renderDashboardHtml(requiresToken: boolean): string {
       }
     }
 
+    async function refresh() {
+      const res = await apiFetch("/api/status");
+      const data = await res.json();
+      document.getElementById("authView").style.display = "none";
+      document.getElementById("mainView").style.display = "block";
+      renderData(data);
+    }
+
     async function addTarget(e) {
       e.preventDefault();
+      const t = I18N[getUiLang(lastData?.locale)];
       const input = document.getElementById("newTargetInput");
       const target = input.value.trim();
       if (!target) return;
@@ -442,35 +594,38 @@ export function renderDashboardHtml(requiresToken: boolean): string {
       });
       const json = await res.json();
       if (!res.ok) {
-        showToast("Error: " + (json.error || "Failed to add target"));
+        showToast("Error: " + (json.error || "Failed"));
         return;
       }
       input.value = "";
-      showToast("Added " + json.target.displayName);
+      showToast(t.addedToast + json.target.displayName);
       await refresh();
     }
 
     async function removeTarget(userId) {
+      const t = I18N[getUiLang(lastData?.locale)];
       const res = await apiFetch("/api/targets/" + encodeURIComponent(userId), { method: "DELETE" });
       if (res.ok) {
-        showToast("Target removed");
+        showToast(t.removedToast);
         await refresh();
       } else {
-        showToast("Failed to remove target");
+        showToast(t.removeFail);
       }
     }
 
     async function togglePause() {
+      const t = I18N[getUiLang(lastData?.locale)];
       const endpoint = currentPaused ? "/api/resume" : "/api/pause";
       await apiFetch(endpoint, { method: "POST" });
-      showToast(currentPaused ? "Alerts resumed" : "Alerts paused");
+      showToast(currentPaused ? t.resumedToast : t.pausedToast);
       await refresh();
     }
 
     async function sendSummary() {
+      const t = I18N[getUiLang(lastData?.locale)];
       const res = await apiFetch("/api/summary", { method: "POST" });
-      if (res.ok) showToast("Daily summary sent!");
-      else showToast("Failed to send summary");
+      if (res.ok) showToast(t.summarySent);
+      else showToast(t.summaryFail);
     }
 
     async function exportCsv() {
@@ -484,6 +639,7 @@ export function renderDashboardHtml(requiresToken: boolean): string {
       URL.revokeObjectURL(url);
     }
 
+    applyLangChrome(getUiLang("en"));
     if (REQUIRES_TOKEN && !getToken()) {
       document.getElementById("authView").style.display = "block";
     } else {

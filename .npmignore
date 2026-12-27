@@ -3,6 +3,7 @@ tests/
 dist-tests/
 release/
 scripts/
+docs/
 deploy/
 .github/
 .env.example
