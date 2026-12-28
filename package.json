@@ -58,7 +58,7 @@
   },
   "dependencies": {
     "dotenv": "^18.0.10",
-    "teleproto": "^1.237.0"
+    "teleproto": "^1.237.1"
   },
   "devDependencies": {
     "@types/node": "^22.10.0",
